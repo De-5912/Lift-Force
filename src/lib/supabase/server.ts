@@ -1,70 +1,45 @@
 import "server-only";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@supabase/supabase-js";
+import { webSession } from "../firebase/admin";
 import {
   createTimedFetch,
   getSupabaseConfiguration,
-  SUPABASE_HEALTH_TIMEOUT_MS,
   SUPABASE_REQUEST_TIMEOUT_MS,
-  unavailableSupabaseMessage,
 } from "./config";
 
 const supabaseFetch = createTimedFetch(SUPABASE_REQUEST_TIMEOUT_MS);
-
 export const configured = () => getSupabaseConfiguration().ok;
-
-export async function getAuthAvailability(): Promise<{
-  enabled: boolean;
-  message?: string;
-}> {
-  const configuration = getSupabaseConfiguration();
-  if (!configuration.ok)
-    return { enabled: false, message: configuration.message };
-
-  try {
-    const response = await createTimedFetch(SUPABASE_HEALTH_TIMEOUT_MS)(
-      `${configuration.url}/auth/v1/health`,
-      {
-        cache: "no-store",
-        headers: { apikey: configuration.key },
-      },
-    );
-    if (response.ok) return { enabled: true };
-    if (response.status === 401 || response.status === 403)
-      return {
-        enabled: false,
-        message:
-          "The Supabase service rejected NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY. Replace it with the project's publishable or anon key in .env.local, then restart the application.",
-      };
+export function getAuthAvailability() {
+  const cfg = getSupabaseConfiguration();
+  if (!cfg.ok) return { enabled: false, message: cfg.message };
+  if (
+    !process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    !process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
+    !process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN ||
+    !process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
+    !process.env.NEXT_PUBLIC_SITE_URL ||
+    !process.env.SESSION_SECRET ||
+    (!process.env.GOOGLE_APPLICATION_CREDENTIALS &&
+      !process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+  ) {
     return {
       enabled: false,
-      message: `Supabase Auth at ${configuration.url} returned HTTP ${response.status}. Check NEXT_PUBLIC_SUPABASE_URL and the project's Auth service, then try again.`,
-    };
-  } catch {
-    return {
-      enabled: false,
-      message: unavailableSupabaseMessage(configuration.url),
+      message:
+        "Sign-in is temporarily unavailable. Firebase configuration is incomplete.",
     };
   }
+  return { enabled: true };
 }
-
-export async function db() {
-  const configuration = getSupabaseConfiguration();
-  if (!configuration.ok) throw new Error(configuration.message);
-  const jar = await cookies();
-  return createServerClient(configuration.url, configuration.key, {
+export function userClient(token?: string) {
+  const cfg = getSupabaseConfiguration();
+  if (!cfg.ok) throw new Error(cfg.message);
+  return createClient(cfg.url, cfg.key, {
     global: { fetch: supabaseFetch },
-    cookies: {
-      getAll: () => jar.getAll(),
-      setAll(items) {
-        try {
-          items.forEach(({ name, value, options }) =>
-            jar.set(name, value, options),
-          );
-        } catch {
-          /* Read-only Server Component; proxy persists refreshed cookies. */
-        }
-      },
-    },
+    accessToken: async () => token ?? null,
   });
 }
+export async function db() {
+  const session = await webSession();
+  return userClient(session?.idToken);
+}
+export { webSession };

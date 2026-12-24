@@ -14,7 +14,7 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
   const pg = new PGlite();
   try {
     await pg.exec(
-      `create role anon; create role authenticated; create schema auth; create schema storage; create table auth.users(id uuid primary key,raw_user_meta_data jsonb); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]); create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text); alter table storage.objects enable row level security; create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`,
+      `create role anon; create role authenticated; create schema auth; create schema storage; create table auth.users(id uuid primary key,raw_user_meta_data jsonb,email text,email_confirmed_at timestamptz); create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,jsonb_build_object('iss','https://legacy/auth/v1','role','authenticated','aud','authenticated','sub',nullif(current_setting('request.jwt.claim.sub',true),''))) $$; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]); create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text); alter table storage.objects enable row level security; create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`,
     );
     const migrations = readdirSync("supabase/migrations")
       .filter(
@@ -22,12 +22,15 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
           file.endsWith("_workforce_core.sql") ||
           file.endsWith("_available_manpower_marketplace.sql") ||
           file.endsWith("_manpower_invitation_listing_index.sql") ||
-          file.endsWith("_requirement_role_isolation.sql"),
+          file.endsWith("_requirement_role_isolation.sql") ||
+          file.endsWith("_firebase_identity.sql"),
       )
       .sort();
     for (const file of migrations)
       await pg.exec(readFileSync(`supabase/migrations/${file}`, "utf8"));
-    await pg.exec('grant usage on schema storage to authenticated;grant select on storage.objects to authenticated;');
+    await pg.exec(
+      "grant usage on schema storage to authenticated;grant select,insert on storage.objects to authenticated;",
+    );
     await pg.query("insert into public.industries(id,name) values($1,$2)", [
       id(50),
       "Elevators",
@@ -165,40 +168,159 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
     const applied = await run(4, app),
       proposed = await run(3, proposal);
     const removeFixtureJob = async (job: string) => {
-      for (const table of ["job_private", "job_skills", "job_roles"]) await pg.query(`delete from public.${table} where job_id=$1`, [job]);
+      for (const table of ["job_private", "job_skills", "job_roles"])
+        await pg.query(`delete from public.${table} where job_id=$1`, [job]);
       await pg.query("delete from public.jobs where id=$1", [job]);
     };
-    await t.test("Requirement RLS isolates anonymous and competing companies including roles and skills", async () => {
-      const other = await run(2, {...base, title:"Company B confidential installation"});
-      for (const [table, column] of [["jobs","id"],["job_roles","job_id"],["job_skills","job_id"]]) {
-        await pg.query("select set_config('request.jwt.claim.sub','',false)");
-        await pg.exec("set role anon");
-        try { assert.equal((await pg.query(`select * from public.${table}`)).rows.length,0); }
-        finally { await pg.exec("reset role"); }
-        await asUser(1, async () => {
-          assert.ok((await pg.query(`select * from public.${table} where ${column}=$1`,[jobId])).rows.length>0);
-          assert.equal((await pg.query(`select * from public.${table} where ${column}=$1`,[other.id])).rows.length,0);
+    await t.test(
+      "Requirement RLS isolates anonymous and competing companies including roles and skills",
+      async () => {
+        const other = await run(2, {
+          ...base,
+          title: "Company B confidential installation",
         });
-        for (const actor of [3,4,9]) await asUser(actor,async()=>assert.ok((await pg.query(`select * from public.${table} where ${column}=$1`,[other.id])).rows.length>0));
-      }
-      await asUser(1,async()=>assert.equal((await pg.query("select j.id,r.quantity,s.skill_id from public.jobs j join public.job_roles r on r.job_id=j.id join public.job_skills s on s.job_id=j.id where j.id=$1",[other.id])).rows.length,0));
-      await assert.rejects(run(1,{op:"job_status",id:other.id,status:"CLOSED"}),/owner|own|denied|company/i);
-      await asUser(1,async()=> {
-        assert.ok((await pg.query("select id from public.vendor_manpower_listings where id=$1",[manpower.id])).rows.length);
-        assert.equal((await pg.query("select id from public.profiles where kind in ('WORKER','VENDOR')")).rows.length,4);
-      });
-      await removeFixtureJob(other.id!);
-    });
-    await t.test("Submission history survives closure while unrelated users and expired discovery are denied", async () => {
-      await pg.query("update public.jobs set status='CLOSED' where id=$1",[jobId]);
-      for (const actor of [1,3,4,9]) await asUser(actor,async()=>assert.equal((await pg.query("select id from public.jobs where id=$1",[jobId])).rows.length,1));
-      for (const actor of [2,5,6]) await asUser(actor,async()=>assert.equal((await pg.query("select id from public.jobs where id=$1",[jobId])).rows.length,0));
-      await pg.query("update public.jobs set status='OPEN' where id=$1",[jobId]);
-      const expired=await run(1,{...base,title:"Expired private requirement",deadline:"2020-01-01"});
-      for (const actor of [3,4]) await asUser(actor,async()=>assert.equal((await pg.query("select id from public.jobs where id=$1",[expired.id])).rows.length,0));
-      await asUser(9,async()=>assert.equal((await pg.query("select id from public.jobs where id=$1",[expired.id])).rows.length,1));
-      await removeFixtureJob(expired.id!);
-    });
+        for (const [table, column] of [
+          ["jobs", "id"],
+          ["job_roles", "job_id"],
+          ["job_skills", "job_id"],
+        ]) {
+          await pg.query("select set_config('request.jwt.claim.sub','',false)");
+          await pg.exec("set role anon");
+          try {
+            assert.equal(
+              (await pg.query(`select * from public.${table}`)).rows.length,
+              0,
+            );
+          } finally {
+            await pg.exec("reset role");
+          }
+          await asUser(1, async () => {
+            assert.ok(
+              (
+                await pg.query(
+                  `select * from public.${table} where ${column}=$1`,
+                  [jobId],
+                )
+              ).rows.length > 0,
+            );
+            assert.equal(
+              (
+                await pg.query(
+                  `select * from public.${table} where ${column}=$1`,
+                  [other.id],
+                )
+              ).rows.length,
+              0,
+            );
+          });
+          for (const actor of [3, 4, 9])
+            await asUser(actor, async () =>
+              assert.ok(
+                (
+                  await pg.query(
+                    `select * from public.${table} where ${column}=$1`,
+                    [other.id],
+                  )
+                ).rows.length > 0,
+              ),
+            );
+        }
+        await asUser(1, async () =>
+          assert.equal(
+            (
+              await pg.query(
+                "select j.id,r.quantity,s.skill_id from public.jobs j join public.job_roles r on r.job_id=j.id join public.job_skills s on s.job_id=j.id where j.id=$1",
+                [other.id],
+              )
+            ).rows.length,
+            0,
+          ),
+        );
+        await assert.rejects(
+          run(1, { op: "job_status", id: other.id, status: "CLOSED" }),
+          /owner|own|denied|company/i,
+        );
+        await asUser(1, async () => {
+          assert.ok(
+            (
+              await pg.query(
+                "select id from public.vendor_manpower_listings where id=$1",
+                [manpower.id],
+              )
+            ).rows.length,
+          );
+          assert.equal(
+            (
+              await pg.query(
+                "select id from public.profiles where kind in ('WORKER','VENDOR')",
+              )
+            ).rows.length,
+            4,
+          );
+        });
+        await removeFixtureJob(other.id!);
+      },
+    );
+    await t.test(
+      "Submission history survives closure while unrelated users and expired discovery are denied",
+      async () => {
+        await pg.query("update public.jobs set status='CLOSED' where id=$1", [
+          jobId,
+        ]);
+        for (const actor of [1, 3, 4, 9])
+          await asUser(actor, async () =>
+            assert.equal(
+              (
+                await pg.query("select id from public.jobs where id=$1", [
+                  jobId,
+                ])
+              ).rows.length,
+              1,
+            ),
+          );
+        for (const actor of [2, 5, 6])
+          await asUser(actor, async () =>
+            assert.equal(
+              (
+                await pg.query("select id from public.jobs where id=$1", [
+                  jobId,
+                ])
+              ).rows.length,
+              0,
+            ),
+          );
+        await pg.query("update public.jobs set status='OPEN' where id=$1", [
+          jobId,
+        ]);
+        const expired = await run(1, {
+          ...base,
+          title: "Expired private requirement",
+          deadline: "2020-01-01",
+        });
+        for (const actor of [3, 4])
+          await asUser(actor, async () =>
+            assert.equal(
+              (
+                await pg.query("select id from public.jobs where id=$1", [
+                  expired.id,
+                ])
+              ).rows.length,
+              0,
+            ),
+          );
+        await asUser(9, async () =>
+          assert.equal(
+            (
+              await pg.query("select id from public.jobs where id=$1", [
+                expired.id,
+              ])
+            ).rows.length,
+            1,
+          ),
+        );
+        await removeFixtureJob(expired.id!);
+      },
+    );
     await t.test(
       "Vendor manpower listings enforce normalized validation and role authorization",
       async () => {
@@ -715,9 +837,22 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
           mime_type: "application/pdf",
           size_bytes: 200,
         });
-        await pg.query('insert into storage.objects(bucket_id,name) values($1,$2)',['documents',`${id(4)}/test.pdf`]);
-        await asUser(1,async()=>assert.equal((await pg.query('select * from storage.objects')).rows.length,1));
-        await asUser(3,async()=>assert.equal((await pg.query('select * from storage.objects')).rows.length,0));
+        await pg.query(
+          "insert into storage.objects(bucket_id,name) values($1,$2)",
+          ["documents", `${id(4)}/test.pdf`],
+        );
+        await asUser(1, async () =>
+          assert.equal(
+            (await pg.query("select * from storage.objects")).rows.length,
+            1,
+          ),
+        );
+        await asUser(3, async () =>
+          assert.equal(
+            (await pg.query("select * from storage.objects")).rows.length,
+            0,
+          ),
+        );
         await asUser(1, async () =>
           assert.equal(
             (await pg.query("select * from public.attachments")).rows.length,
@@ -751,6 +886,194 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
           [],
           "Every exposed application table has RLS",
         );
+      },
+    );
+    await pg.exec(
+      "insert into private.web_auth(firebase_project,supabase_issuer) values ('demo-liftwork','https://legacy/auth/v1')",
+    );
+    const token = {
+      role: "authenticated",
+      iss: "https://securetoken.google.com/demo-liftwork",
+      aud: "demo-liftwork",
+      sub: "a-non-uuid",
+      email: "web@example.test",
+      email_verified: true,
+      exp: 4102444800,
+      firebase: { sign_in_provider: "password" },
+    };
+    async function asWeb<T>(
+      changes: Record<string, unknown>,
+      fn: () => Promise<T>,
+    ) {
+      await pg.query("select set_config('request.jwt.claims',$1,false)", [
+        JSON.stringify({ ...token, ...changes }),
+      ]);
+      await pg.exec("set role authenticated");
+      try {
+        return await fn();
+      } finally {
+        await pg.exec("reset role; reset request.jwt.claims");
+      }
+    }
+    const provision = async (
+      role: string | null = null,
+      proof: string | null = null,
+    ) =>
+      (
+        await pg.query<{ value: { state: string; id: string } }>(
+          "select public.firebase_account($1,'New account',$2) as value",
+          [role, proof],
+        )
+      ).rows[0].value;
+    const account = async () =>
+      (
+        await pg.query<{ id: string | null }>(
+          "select public.current_account_id() as id",
+        )
+      ).rows[0].id;
+    await t.test(
+      "Firebase issuance, expiry and verification gate provisioning even for UUID-shaped subjects",
+      async () => {
+        for (const invalid of [
+          { iss: "https://securetoken.google.com/other" },
+          { aud: "other" },
+          { email_verified: false },
+          { exp: 1 },
+          { role: "anon" },
+          { firebase: { sign_in_provider: "anonymous" } },
+        ]) {
+          await asWeb({ sub: id(9), ...invalid }, async () => {
+            assert.equal(await account(), null);
+            await assert.rejects(provision("WORKER"), /Verified Firebase/);
+          });
+        }
+      },
+    );
+    await t.test(
+      "First sign-in creates exactly one company, ignores metadata and repeats safely",
+      async () => {
+        await asWeb({ user_metadata: { role: "ADMIN" } }, async () => {
+          assert.equal((await provision()).state, "onboard");
+          await assert.rejects(provision("ADMIN"), /valid account/);
+          const created = await provision("COMPANY");
+          assert.equal(created.state, "created");
+          assert.equal(await account(), created.id);
+          assert.equal((await provision("WORKER")).id, created.id);
+          assert.deepEqual(
+            (await pg.query("select role from public.accounts")).rows,
+            [{ role: "COMPANY" }],
+          );
+          assert.equal(
+            (await pg.query("select * from public.organization_members")).rows
+              .length,
+            1,
+          );
+          await assert.rejects(
+            pg.query("select * from private.identities"),
+            /permission denied/,
+          );
+          await assert.rejects(
+            pg.query('select public.run_command(\'{"op":"admin_stats"}\')'),
+            /administrator/i,
+          );
+          await assert.rejects(
+            pg.query("select public.prepare_link('other')"),
+            /original account/,
+          );
+          await pg.query(
+            "insert into storage.objects(bucket_id,name) values('documents',$1)",
+            [created.id + "/file.pdf"],
+          );
+          await assert.rejects(
+            pg.query(
+              "insert into storage.objects(bucket_id,name) values('documents',$1)",
+              [id(4) + "/bad.pdf"],
+            ),
+            /row-level security/,
+          );
+        });
+        await asWeb({ sub: "someone-else" }, async () => {
+          assert.equal((await provision("VENDOR")).state, "conflict");
+          assert.equal(await account(), null);
+          assert.equal(
+            (await pg.query("select * from storage.objects")).rows.length,
+            0,
+          );
+        });
+        await assert.rejects(
+          pg.query(
+            "insert into auth.users(id,raw_user_meta_data,email) values($1,$2,$3)",
+            [id(89), { role: "WORKER" }, token.email],
+          ),
+          /duplicate key/,
+        );
+      },
+    );
+    await t.test(
+      "Verified email alone cannot link. Both identities keep the legacy UUID, role and private documents",
+      async () => {
+        const legacy = {
+          email: "legacy@example.test",
+          sub: "google-linked",
+          firebase: { sign_in_provider: "google.com" },
+        };
+        await pg.query("update auth.users set email=$1 where id=$2", [
+          legacy.email,
+          id(4),
+        ]);
+        await asWeb(legacy, async () =>
+          assert.equal((await provision("VENDOR")).state, "conflict"),
+        );
+        await pg.query(
+          "update auth.users set email_confirmed_at=now() where id=$1",
+          [id(4)],
+        );
+        await asWeb(legacy, async () => {
+          assert.equal((await provision("VENDOR")).state, "link");
+          await assert.rejects(
+            provision("VENDOR", id(4)),
+            /Invalid link proof/,
+          );
+        });
+        const proof = (await asUser(
+          4,
+          async () =>
+            (
+              await pg.query<{ proof: string }>(
+                "select public.prepare_link($1) proof",
+                [legacy.sub],
+              )
+            ).rows[0].proof,
+        )) as string;
+        await asWeb({ ...legacy, sub: "different" }, async () =>
+          assert.rejects(provision(null, proof), /Invalid link proof/),
+        );
+        await asWeb(legacy, async () => {
+          assert.equal((await provision("VENDOR", proof)).id, id(4));
+          assert.equal(await account(), id(4));
+          assert.deepEqual((await pg.query("select role from accounts")).rows, [
+            { role: "WORKER" },
+          ]);
+          assert.equal(
+            (await pg.query("select * from storage.objects")).rows.length,
+            1,
+          );
+          await pg.query("select public.run_command($1)", [
+            { op: "read_notifications" },
+          ]);
+        });
+        await asUser(4, async () => assert.equal(await account(), id(4)));
+        await pg.query("update accounts set suspended=true where id=$1", [
+          id(4),
+        ]);
+        await asWeb(legacy, async () => {
+          assert.equal(await account(), null);
+          await assert.rejects(provision(), /suspended/);
+          assert.equal(
+            (await pg.query("select * from storage.objects")).rows.length,
+            0,
+          );
+        });
       },
     );
   } finally {

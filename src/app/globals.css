@@ -905,6 +905,8 @@ tbody tr:last-child td {
 .auth-wrap .button {
   width: 100%;
 }
+.auth-divider { text-align: center; margin: 1rem 0; font-size: .9rem; }
+.auth-wrap .text-button { margin-top: .8rem; }
 .auth-links {
   display: flex;
   justify-content: space-between;

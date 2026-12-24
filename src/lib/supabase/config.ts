@@ -1,6 +1,5 @@
 export const SUPABASE_REQUEST_TIMEOUT_MS = 8_000;
-export const SUPABASE_HEALTH_TIMEOUT_MS = 2_500;
-export const AUTH_ACTION_TIMEOUT_MS = 12_000;
+export const AUTH_ACTION_TIMEOUT_MS = 30_000;
 
 type Environment = Record<string, string | undefined>;
 
@@ -41,7 +40,7 @@ export function getSupabaseConfiguration(
   if (missing.length) {
     return {
       ok: false,
-      message: `Authentication is not configured. Add ${missing.join(
+      message: `Liftwork is not configured. Add ${missing.join(
         " and ",
       )} to .env.local, then restart the application.`,
     };
@@ -77,49 +76,10 @@ export function getSupabaseConfiguration(
 
 export function unavailableSupabaseMessage(url: string) {
   if (isLocalSupabaseUrl(url)) {
-    return `Authentication is configured for local Supabase at ${url}, but that service is not running. Start Docker Desktop and run \`pnpm exec supabase start\`, or replace the local values in .env.local with credentials for an available Supabase project. Then restart the application.`;
+    return `Liftwork is configured for local Supabase at ${url}, but that service is not running. Start Docker Desktop and run \`pnpm exec supabase start\`, or replace the local values in .env.local with credentials for an available Supabase project. Then restart the application.`;
   }
 
-  return `The configured Supabase authentication service at ${url} could not be reached. Check NEXT_PUBLIC_SUPABASE_URL, network access, and the project's status, then try again.`;
-}
-
-function errorDetails(error: unknown) {
-  if (!(error && typeof error === "object"))
-    return { message: String(error ?? ""), name: "", status: undefined };
-  const value = error as {
-    message?: unknown;
-    name?: unknown;
-    status?: unknown;
-  };
-  return {
-    message: typeof value.message === "string" ? value.message : "",
-    name: typeof value.name === "string" ? value.name : "",
-    status: typeof value.status === "number" ? value.status : undefined,
-  };
-}
-
-export function isAuthNetworkError(error: unknown) {
-  const { message, name, status } = errorDetails(error);
-  const signature = `${name} ${message}`.toLowerCase();
-  return (
-    status === 0 ||
-    /(fetch|network|abort|timeout|timed out|econnrefused|enotfound)/.test(
-      signature,
-    )
-  );
-}
-
-export function authErrorMessage(error: unknown) {
-  const { message } = errorDetails(error);
-
-  if (isAuthNetworkError(error)) {
-    const configuration = getSupabaseConfiguration();
-    return configuration.ok
-      ? unavailableSupabaseMessage(configuration.url)
-      : configuration.message;
-  }
-
-  return message || "Authentication failed. Please try again.";
+  return `The configured Supabase data service at ${url} could not be reached. Check NEXT_PUBLIC_SUPABASE_URL, network access, and the project's status, then try again.`;
 }
 
 export function createTimedFetch(
