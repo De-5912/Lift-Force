@@ -1,49 +1,124 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import {
   label,
   rateBases,
+  type AvailabilityBlock,
   type Job,
   type Profile,
+  type SavedSearch,
   type Taxon,
 } from "@/lib/domain";
 import { locationOptions } from "@/lib/locations";
 import { durationRanges, matchesDuration } from "@/lib/duration";
+import { isUrgencyActive, matchProfileToJob } from "@/lib/matching";
 import { JobCard } from "./job-card";
 import { Empty, Field } from "./ui";
+import { SavedSearchBar } from "./saved-search-bar";
+
+const PAGE_SIZE = 12;
+
 export function Marketplace({
   jobs,
   taxonomy,
   profile,
+  availabilityBlocks = [],
+  savedSearches = [],
+  initialFilters = {},
 }: {
   jobs: Job[];
   taxonomy: { roles: Taxon[]; categories: Taxon[] };
   profile?: Profile;
+  availabilityBlocks?: AvailabilityBlock[];
+  savedSearches?: SavedSearch[];
+  initialFilters?: Record<string, string>;
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [q, setQ] = useState(""),
-    [city, setCity] = useState(""),
-    [state, setState] = useState(""),
-    [maxBudget, setMaxBudget] = useState(""),
-    [category, setCategory] = useState(""),
-    [kind, setKind] = useState(""),
-    [stay, setStay] = useState(false),
-    [verified, setVerified] = useState(false),
-    [food, setFood] = useState(false),
-    [travel, setTravel] = useState(false),
-    [sort, setSort] = useState("newest"),
-    [role, setRole] = useState(""),
-    [experience, setExperience] = useState(""),
-    [budget, setBudget] = useState(""),
-    [start, setStart] = useState(""),
-    [duration, setDuration] = useState(""),
-    [basis, setBasis] = useState("");
-  const matchScore = (j: Job) =>
-    (profile && j.city === profile.city ? 3 : 0) +
-    (j.job_skills?.filter((s) =>
-      profile?.skills?.some((p) => p.id === s.skills.id),
-    ).length ?? 0);
+  const [q, setQ] = useState(initialFilters.q ?? ""),
+    [city, setCity] = useState(initialFilters.city ?? ""),
+    [state, setState] = useState(initialFilters.state ?? ""),
+    [maxBudget, setMaxBudget] = useState(initialFilters.maxBudget ?? ""),
+    [category, setCategory] = useState(initialFilters.category ?? ""),
+    [kind, setKind] = useState(initialFilters.kind ?? ""),
+    [stay, setStay] = useState(initialFilters.stay === "1"),
+    [verified, setVerified] = useState(initialFilters.verified === "1"),
+    [food, setFood] = useState(initialFilters.food === "1"),
+    [travel, setTravel] = useState(initialFilters.travel === "1"),
+    [urgentOnly, setUrgentOnly] = useState(initialFilters.urgent === "1"),
+    [recentOnly, setRecentOnly] = useState(initialFilters.recent === "1"),
+    [sort, setSort] = useState(initialFilters.sort ?? (profile ? "match" : "newest")),
+    [roles, setRoles] = useState<string[]>(
+      initialFilters.roles
+        ? initialFilters.roles.split(",").filter(Boolean)
+        : initialFilters.role
+          ? [initialFilters.role]
+          : [],
+    ),
+    [experience, setExperience] = useState(initialFilters.experience ?? ""),
+    [budget, setBudget] = useState(initialFilters.budget ?? ""),
+    [start, setStart] = useState(initialFilters.start ?? ""),
+    [duration, setDuration] = useState(initialFilters.duration ?? ""),
+    [basis, setBasis] = useState(initialFilters.basis ?? ""),
+    [page, setPage] = useState(1);
+
+  // Sync active filters to URL so Back navigation preserves user filters
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (city) params.set("city", city);
+    if (state) params.set("state", state);
+    if (category) params.set("category", category);
+    if (roles.length) params.set("roles", roles.join(","));
+    if (kind) params.set("kind", kind);
+    if (experience) params.set("experience", experience);
+    if (budget) params.set("budget", budget);
+    if (maxBudget) params.set("maxBudget", maxBudget);
+    if (start) params.set("start", start);
+    if (duration) params.set("duration", duration);
+    if (basis) params.set("basis", basis);
+    if (stay) params.set("stay", "1");
+    if (food) params.set("food", "1");
+    if (travel) params.set("travel", "1");
+    if (verified) params.set("verified", "1");
+    if (urgentOnly) params.set("urgent", "1");
+    if (recentOnly) params.set("recent", "1");
+    if (sort && sort !== "newest") params.set("sort", sort);
+    const qs = params.toString();
+    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    window.history.replaceState(null, "", next);
+  }, [
+    q,
+    city,
+    state,
+    category,
+    roles,
+    kind,
+    experience,
+    budget,
+    maxBudget,
+    start,
+    duration,
+    basis,
+    stay,
+    food,
+    travel,
+    verified,
+    urgentOnly,
+    recentOnly,
+    sort,
+  ]);
+
+  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+  const matchMap = new Map(
+    profile
+      ? jobs.map((j) => [
+          j.id,
+          matchProfileToJob(profile, j, availabilityBlocks),
+        ])
+      : [],
+  );
+
   const filtered = jobs
     .filter(
       (j) =>
@@ -59,7 +134,9 @@ export function Marketplace({
         (!verified || j.profiles.verified) &&
         (!food || j.food === "YES") &&
         (!travel || j.travel === "YES") &&
-        (!role || j.job_roles.some((r) => r.role_id === role)) &&
+        (!urgentOnly || isUrgencyActive(j)) &&
+        (!recentOnly || j.created_at >= sevenDaysAgo) &&
+        (!roles.length || j.job_roles.some((r) => roles.includes(r.role_id))) &&
         (!experience ||
           j.job_roles.some((r) => r.min_experience <= Number(experience))) &&
         (!budget || j.max_rate >= Number(budget)) &&
@@ -69,20 +146,105 @@ export function Marketplace({
     )
     .sort((a, b) =>
       sort === "match"
-        ? matchScore(b) - matchScore(a)
-        : sort === "highest"
-          ? b.max_rate - a.max_rate
-          : sort === "lowest"
-            ? a.min_rate - b.min_rate
-            : sort === "start"
-              ? a.start_date.localeCompare(b.start_date)
-              : sort === "oldest"
-                ? a.created_at.localeCompare(b.created_at)
-                : b.created_at.localeCompare(a.created_at),
+        ? (matchMap.get(b.id)?.score ?? 0) - (matchMap.get(a.id)?.score ?? 0)
+        : sort === "urgent"
+          ? Number(isUrgencyActive(b)) - Number(isUrgencyActive(a)) ||
+            a.start_date.localeCompare(b.start_date)
+          : sort === "highest"
+            ? b.max_rate - a.max_rate
+            : sort === "lowest"
+              ? a.min_rate - b.min_rate
+              : sort === "start"
+                ? a.start_date.localeCompare(b.start_date)
+                : sort === "oldest"
+                  ? a.created_at.localeCompare(b.created_at)
+                  : b.created_at.localeCompare(a.created_at),
     );
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
   const locations = locationOptions(jobs, state);
+
+  const currentFilters = {
+    q,
+    city,
+    state,
+    category,
+    roles,
+    kind,
+    experience,
+    budget,
+    maxBudget,
+    start,
+    duration,
+    basis,
+    stay,
+    food,
+    travel,
+    verified,
+    urgentOnly,
+    recentOnly,
+    sort,
+  };
+
+  const applySaved = (f: Record<string, unknown>) => {
+    setQ(String(f.q ?? ""));
+    setCity(String(f.city ?? ""));
+    setState(String(f.state ?? ""));
+    setCategory(String(f.category ?? ""));
+    setRoles(Array.isArray(f.roles) ? f.roles.map(String) : []);
+    setKind(String(f.kind ?? ""));
+    setExperience(String(f.experience ?? ""));
+    setBudget(String(f.budget ?? ""));
+    setMaxBudget(String(f.maxBudget ?? ""));
+    setStart(String(f.start ?? ""));
+    setDuration(String(f.duration ?? ""));
+    setBasis(String(f.basis ?? ""));
+    setStay(Boolean(f.stay));
+    setFood(Boolean(f.food));
+    setTravel(Boolean(f.travel));
+    setVerified(Boolean(f.verified));
+    setUrgentOnly(Boolean(f.urgentOnly));
+    setRecentOnly(Boolean(f.recentOnly));
+    setSort(String(f.sort ?? "newest"));
+    setPage(1);
+  };
+
+  const clearAll = () => {
+    setQ("");
+    setCity("");
+    setState("");
+    setMaxBudget("");
+    setCategory("");
+    setKind("");
+    setStay(false);
+    setVerified(false);
+    setFood(false);
+    setTravel(false);
+    setUrgentOnly(false);
+    setRecentOnly(false);
+    setRoles([]);
+    setExperience("");
+    setBudget("");
+    setStart("");
+    setDuration("");
+    setBasis("");
+    setPage(1);
+  };
+
   return (
     <>
+      <SavedSearchBar
+        target="requirements"
+        savedSearches={savedSearches}
+        currentFilters={currentFilters}
+        onApply={applySaved}
+        canSave={Boolean(profile)}
+      />
       <div className="search-bar">
         <div className="search-wrap">
           <Search size={18} />
@@ -91,7 +253,10 @@ export function Marketplace({
             aria-label="Search requirements"
             placeholder="Search by work, skill, city or state…"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
           />
         </div>
       </div>
@@ -111,7 +276,13 @@ export function Marketplace({
           <h2>Filter requirements</h2>
           <div className="filter-fields">
             <Field label="City">
-              <select value={city} onChange={(e) => setCity(e.target.value)}>
+              <select
+                value={city}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">All cities</option>
                 {locations.cities.map((v) => (
                   <option key={v}>{v}</option>
@@ -121,7 +292,10 @@ export function Marketplace({
             <Field label="Work category">
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">All work categories</option>
                 {taxonomy.categories.map((v) => (
@@ -137,6 +311,7 @@ export function Marketplace({
                 onChange={(e) => {
                   setState(e.target.value);
                   setCity("");
+                  setPage(1);
                 }}
               >
                 <option value="">All states</option>
@@ -145,18 +320,42 @@ export function Marketplace({
                 ))}
               </select>
             </Field>
-            <Field label="Worker role">
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="">Any role</option>
-                {taxonomy.roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
+            <Field label="Worker roles (multi-select)">
+              <div className="role-chip-list">
+                {taxonomy.roles.slice(0, 12).map((r) => {
+                  const active = roles.includes(r.id);
+                  return (
+                    <label
+                      key={r.id}
+                      className="check"
+                      style={{ marginBottom: 4, fontSize: "0.82rem" }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={active}
+                        onChange={(e) => {
+                          setRoles((prev) =>
+                            e.target.checked
+                              ? [...prev, r.id]
+                              : prev.filter((id) => id !== r.id),
+                          );
+                          setPage(1);
+                        }}
+                      />
+                      {r.name}
+                    </label>
+                  );
+                })}
+              </div>
             </Field>
             <Field label="Applying as">
-              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <select
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Worker or vendor</option>
                 <option value="individual">Individual worker</option>
                 <option value="vendor">Manpower vendor</option>
@@ -168,7 +367,10 @@ export function Marketplace({
                 min="0"
                 max="60"
                 value={experience}
-                onChange={(e) => setExperience(e.target.value)}
+                onChange={(e) => {
+                  setExperience(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Any experience"
               />
             </Field>
@@ -177,7 +379,10 @@ export function Marketplace({
                 type="number"
                 min="0"
                 value={budget}
-                onChange={(e) => setBudget(e.target.value)}
+                onChange={(e) => {
+                  setBudget(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Any budget"
               />
             </Field>
@@ -185,7 +390,10 @@ export function Marketplace({
               <input
                 type="date"
                 value={start}
-                onChange={(e) => setStart(e.target.value)}
+                onChange={(e) => {
+                  setStart(e.target.value);
+                  setPage(1);
+                }}
               />
             </Field>
             <Field label="Maximum budget (₹)">
@@ -193,14 +401,20 @@ export function Marketplace({
                 type="number"
                 min="0"
                 value={maxBudget}
-                onChange={(e) => setMaxBudget(e.target.value)}
+                onChange={(e) => {
+                  setMaxBudget(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="No maximum"
               />
             </Field>
             <Field label="Duration">
               <select
                 value={duration}
-                onChange={(e) => setDuration(e.target.value)}
+                onChange={(e) => {
+                  setDuration(e.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">Any duration</option>
                 {durationRanges.map((d) => (
@@ -211,7 +425,13 @@ export function Marketplace({
               </select>
             </Field>
             <Field label="Rate basis">
-              <select value={basis} onChange={(e) => setBasis(e.target.value)}>
+              <select
+                value={basis}
+                onChange={(e) => {
+                  setBasis(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Any basis</option>
                 {rateBases.map((d) => (
                   <option key={d} value={d}>
@@ -221,44 +441,29 @@ export function Marketplace({
               </select>
             </Field>
           </div>
-          {[
-            ["Accommodation provided", stay, setStay],
-            ["Food provided", food, setFood],
-            ["Travel provided", travel, setTravel],
-            ["Reviewed companies only", verified, setVerified],
-          ].map(([name, value, set]) => (
-            <label key={name as string} className="check">
+          {(
+            [
+              ["Urgent mobilization only", urgentOnly, setUrgentOnly],
+              ["Newly published (last 7 days)", recentOnly, setRecentOnly],
+              ["Accommodation provided", stay, setStay],
+              ["Food provided", food, setFood],
+              ["Travel provided", travel, setTravel],
+              ["Reviewed companies only", verified, setVerified],
+            ] as const
+          ).map(([name, value, set]) => (
+            <label key={name} className="check">
               <input
                 type="checkbox"
-                checked={value as boolean}
-                onChange={(e) =>
-                  (set as (v: boolean) => void)(e.target.checked)
-                }
+                checked={value}
+                onChange={(e) => {
+                  set(e.target.checked);
+                  setPage(1);
+                }}
               />
-              {name as string}
+              {name}
             </label>
           ))}
-          <button
-            className="text-button"
-            onClick={() => {
-              setQ("");
-              setCity("");
-              setState("");
-              setMaxBudget("");
-              setCategory("");
-              setKind("");
-              setStay(false);
-              setVerified(false);
-              setFood(false);
-              setTravel(false);
-              setRole("");
-              setExperience("");
-              setBudget("");
-              setStart("");
-              setDuration("");
-              setBasis("");
-            }}
-          >
+          <button className="text-button" onClick={clearAll}>
             Clear filters
           </button>
         </aside>
@@ -266,6 +471,7 @@ export function Marketplace({
           <div className="results-toolbar">
             <span>
               <strong>{filtered.length}</strong> open requirements
+              {totalPages > 1 ? ` · Page ${safePage} of ${totalPages}` : ""}
             </span>
             <label>
               Sort:{" "}
@@ -274,23 +480,49 @@ export function Marketplace({
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
               >
+                {profile && (
+                  <option value="match">Smart match (skills & location)</option>
+                )}
+                <option value="urgent">Urgent mobilization first</option>
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
                 <option value="start">Start date</option>
                 <option value="highest">Highest budget</option>
                 <option value="lowest">Lowest budget</option>
-                {profile && (
-                  <option value="match">Closest skill/location match</option>
-                )}
               </select>
             </label>
           </div>
-          {filtered.length ? (
-            <div className="job-grid">
-              {filtered.map((j) => (
-                <JobCard key={j.id} job={j} />
-              ))}
-            </div>
+          {pageItems.length ? (
+            <>
+              <div className="job-grid">
+                {pageItems.map((j) => (
+                  <JobCard key={j.id} job={j} match={matchMap.get(j.id)} />
+                ))}
+              </div>
+              {totalPages > 1 && (
+                <div className="actions" style={{ marginTop: 22, justifyContent: "center" }}>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </button>
+                  <small>
+                    Page {safePage} of {totalPages}
+                  </small>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <Empty
               title="No open requirements match your filters"
