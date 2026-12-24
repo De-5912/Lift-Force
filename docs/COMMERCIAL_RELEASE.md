@@ -25,4 +25,13 @@ For a web regression, restore the prior web deployment and retain the compatible
     - Re-encrypting to an independently managed owner backup key (without rotating live Supabase/Firebase credentials): `OLD_BACKUP_KEY_ENV=LEGACY_KEY BACKUP_KEY_ENV=LIFTWORK_BACKUP_ENCRYPTION_KEY node scripts/backup-crypto.mjs rekey <old.enc.json> <rekeyed.enc.json>`. All new backups must use an independently managed `LIFTWORK_BACKUP_ENCRYPTION_KEY` stored in the owner's secret vault rather than live database or authentication credentials.
   - **Recovery limitation**: This is a validated logical snapshot (schema, policies, functions, grants, `auth.users`, `auth.identities`, `private.*`, 35 public tables, Storage metadata); it is not a physical WAL-G/PITR restore.
 
+## Operation Liftwork III production release record (24 December 2026)
 
+- **Status**: Released to `https://lift-force.vercel.app` via PR #3 (`feature/liftwork-product-expansion` @ `5f280d5` merged to `main` at `f84aa51b3d95c1c2a346ef3db9ed3eff0407b577`).
+- **Live release deployment**: `dpl_8JX1bCFepH61VZ6V9VyxUnFuKPrY` (`main` @ `f84aa51`; subsequent documentation commits deploy from `main`).
+- **Prior rollback deployment**: `dpl_4ktFWYW2Z2hpbcVk1o8uH7Vzs9Uq` (`main` @ `d24390a`, compatible with the strictly additive 10-migration schema).
+- **Applied production migrations (`kjqnwbrtubauyqkqwqap`)**: `20261224160000_product_expansion.sql` (`20261224160000`, `60,098` bytes, SHA-256 `0536b8a2d044969c`) and `20261224163000_harden_expansion_invariants.sql` (`20261224163000`, `16,653` bytes, SHA-256 `dcba9402fe324c73`), preserving all 8 prior migrations, all 3 original accounts and UUID mappings, 45/45 public tables with RLS, 4 MiB private `documents` bucket, Firebase TPA (`liftwork-prod-5912`), and legacy Supabase Auth.
+- **Encrypted backups (independently managed `LIFTWORK_BACKUP_ENCRYPTION_KEY`, retained in Project Resources outside Git)**:
+  - `prod-backup-kjqnwbrtubauyqkqwqap-pre-pr2-rekeyed.enc.json` (`352,930` encrypted bytes / `264,191` plaintext bytes, SHA-256 prefix `b8ceeb6020cfed2b`, re-encrypted from legacy `service_role` key).
+  - `prod-backup-kjqnwbrtubauyqkqwqap-pre-pr3.enc.json` (`659,066` encrypted bytes / `493,792` plaintext bytes, SHA-256 prefix `f7fb058d86999950`, fresh pre-PR #3 full logical snapshot across 36 public tables, 5 private tables, auth, storage, DDL, policies, and 8 migrations).
+  - Verify/decrypt offline using `LIFTWORK_BACKUP_ENCRYPTION_KEY=<owner-key> node scripts/backup-crypto.mjs <verify|decrypt> <backup.enc.json> [out.json]`. Both archives are logical snapshots, not physical WAL-G/PITR restores.
