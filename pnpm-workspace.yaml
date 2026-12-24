@@ -4,3 +4,10 @@ allowBuilds:
   agent-browser: true
   '@firebase/util': false
   protobufjs: false
+# Keep fixes scoped to affected versions so older major APIs are preserved.
+overrides:
+  "source-map-js@1.2.1": "1.2.2"
+  "minimatch@10.2.6": "11.0.10"
+  "cross-spawn@7.0.6": "7.1.1"
+  "semver@7.8.5": "7.8.6"
+  "semver@6.3.1": "6.3.2"

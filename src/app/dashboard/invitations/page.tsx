@@ -88,7 +88,7 @@ export default async function VendorInvitationsPage() {
               </Link>
               <Link
                 className="button secondary"
-                href={`/dashboard/messages?job=${invitation.requirement_id}`}
+                href={`/dashboard/messages?job=${invitation.requirement_id}&applicant=${invitation.vendor_id}`}
               >
                 Message
               </Link>

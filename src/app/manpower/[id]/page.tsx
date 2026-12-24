@@ -253,7 +253,7 @@ export default async function ManpowerDetail({
                   </div>
                   <Link
                     className="button"
-                    href={`/dashboard/messages?job=${existingInvitation.requirement_id}`}
+                    href={`/dashboard/messages?job=${existingInvitation.requirement_id}&applicant=${existingInvitation.vendor_id}`}
                   >
                     Message vendor
                   </Link>

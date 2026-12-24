@@ -164,7 +164,10 @@ export function ProfileForm({
                 defaultValue={organization?.gst_number}
               />
             </Field>
-            <Field label="Available manpower count">
+            <Field
+              label="Total assignable team size"
+              hint="Liftwork checks this total across overlapping selections. With no team size declared, only one overlapping deployment can be accepted."
+            >
               <input
                 name="team_size"
                 type="number"

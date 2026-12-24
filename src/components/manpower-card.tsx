@@ -34,12 +34,15 @@ export function ManpowerCard({ listing }: { listing: ManpowerListing }) {
       </div>
       <div className="meta-row">
         <Users size={15} />
-        {totalManpower(listing)} people available
+        {totalManpower(listing)} people advertised
       </div>
       <div className="meta-row">
         <CalendarDays size={15} />
         Available {date(listing.available_from)} · mobilizes in{" "}
         {listing.mobilization_days} days
+      </div>
+      <div className="meta-row">
+        Listing updated {date(listing.updated_at)}
       </div>
       <div className="badges">
         {listing.items.slice(0, 3).map((item) => (

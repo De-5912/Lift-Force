@@ -56,6 +56,11 @@ const commands: Record<string, z.ZodType> = {
   remove_history: z.object({ id: z.uuid() }),
   profile: profileSchema,
   create_job: jobSchema,
+  edit_requirement: jobSchema.and(
+    z.object({ id: z.uuid(), updated_at: z.iso.datetime({ offset: true }) }),
+  ),
+  release_selection: z.object({ id: z.uuid() }),
+  restore_requirement: z.object({ id: z.uuid() }),
   submit: submissionSchema,
   manpower_listing: manpowerListingSchema,
   manpower_status: z.object({
@@ -137,9 +142,12 @@ const commands: Record<string, z.ZodType> = {
 export async function command(
   op: string,
   payload: unknown,
+  requestId?: string,
 ): Promise<ActionResult> {
   try {
     if (!commands[op]) throw new Error("Unknown action.");
+    if (requestId && !z.uuid().safeParse(requestId).success)
+      return { error: "Invalid request identifier." };
     const parsed = commands[op].safeParse(payload);
     if (!parsed.success)
       return { error: parsed.error.issues.map((i) => i.message).join(" ") };
@@ -147,7 +155,7 @@ export async function command(
     if (!user) return { error: "Sign in to continue." };
     const client = await db();
     const { data, error } = await client.rpc("run_command", {
-      command: { op, ...(parsed.data as object) },
+      command: { op, ...(parsed.data as object), request_id: requestId },
     });
     if (error)
       return {

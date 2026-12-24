@@ -1,4 +1,9 @@
 import Link from "next/link";
+import {
+  selectConversation,
+  messagePageSize,
+  messagePageOffset,
+} from "@/lib/conversations";
 import { requireUser } from "@/lib/data";
 import { db } from "@/lib/supabase/server";
 import { PageTitle, Empty, Field, Badge } from "@/components/ui";
@@ -15,7 +20,12 @@ type Conversation = {
 export default async function Messages({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; job?: string }>;
+  searchParams: Promise<{
+    id?: string;
+    job?: string;
+    applicant?: string;
+    page?: string;
+  }>;
 }) {
   const user = await requireUser(),
     query = await searchParams,
@@ -28,15 +38,32 @@ export default async function Messages({
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   const conversations = data as unknown as Conversation[];
-  const selected =
-    conversations.find((c) => c.id === query.id) ??
-    conversations.find((c) => c.job_id === query.job) ??
-    conversations[0];
-  const { data: messages, error: messageError } = await client
-    .from("messages")
-    .select("*")
-    .order("created_at", { ascending: true });
-  if (messageError) throw new Error(messageError.message);
+  const selected = selectConversation(conversations, query);
+  const offset = messagePageOffset(query.page);
+  const [window, counts] = await Promise.all([
+    selected
+      ? client
+          .from("messages")
+          .select("*")
+          .eq("conversation_id", selected.id)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + messagePageSize)
+      : Promise.resolve({ data: [], error: null }),
+    client.rpc("unread_conversation_counts"),
+  ]);
+  if (window.error || counts.error)
+    throw new Error("Could not load project messages.");
+  const hasOlder = (window.data?.length ?? 0) > messagePageSize;
+  const messages = (window.data ?? []).slice(0, messagePageSize).reverse();
+  const unreadById = new Map<string, number>(
+    (counts.data ?? []).map(
+      (row: { conversation_id: string; unread: number }) => [
+        row.conversation_id,
+        row.unread,
+      ],
+    ),
+  );
   return (
     <>
       <PageTitle
@@ -45,22 +72,24 @@ export default async function Messages({
       />
       {!selected ? (
         <Empty
-          title="No conversations"
-          body="Apply, invite a vendor or receive a submission to start a project conversation."
+          title={
+            conversations.length
+              ? "Conversation unavailable"
+              : "No conversations"
+          }
+          body={
+            conversations.length
+              ? "Open your inbox to choose the right recipient."
+              : "Apply, invite a vendor or receive a submission to start a project conversation."
+          }
+          href={conversations.length ? "/dashboard/messages" : undefined}
+          action={conversations.length ? "Open inbox" : undefined}
         />
       ) : (
         <div className="message-layout">
           <div className="conversation-list">
             {conversations.map((c) => {
-              const last =
-                c.conversation_participants.find((p) => p.user_id === user.id)
-                  ?.last_read_at ?? "";
-              const unread = messages.filter(
-                (m) =>
-                  m.conversation_id === c.id &&
-                  m.sender_id !== user.id &&
-                  m.created_at > last,
-              ).length;
+              const unread = unreadById.get(c.id) ?? 0;
               return (
                 <Link
                   key={c.id}
@@ -82,27 +111,39 @@ export default async function Messages({
               label="Mark as read"
             />
             <div className="message-list">
-              {messages
-                .filter((m) => m.conversation_id === selected.id)
-                .map((m) => (
-                  <article
-                    className={`message ${m.sender_id === user.id ? "mine" : ""}`}
-                    key={m.id}
-                  >
-                    <p>{m.body}</p>
-                    <small>
-                      {m.sender_id === user.id
-                        ? "You"
-                        : m.sender_id === selected.company_id
-                          ? "Company"
-                          : selected.profiles.name}{" "}
-                      ·{" "}
-                      {new Date(m.created_at).toLocaleString("en-IN", {
-                        timeZone: "Asia/Kolkata",
-                      })}
-                    </small>
-                  </article>
-                ))}
+              {hasOlder && (
+                <Link
+                  href={`/dashboard/messages?id=${selected.id}&page=${offset / messagePageSize + 2}`}
+                >
+                  Older messages
+                </Link>
+              )}
+              {offset > 0 && (
+                <Link
+                  href={`/dashboard/messages?id=${selected.id}&page=${offset / messagePageSize}`}
+                >
+                  Newer messages
+                </Link>
+              )}
+              {messages.map((m) => (
+                <article
+                  className={`message ${m.sender_id === user.id ? "mine" : ""}`}
+                  key={m.id}
+                >
+                  <p>{m.body}</p>
+                  <small>
+                    {m.sender_id === user.id
+                      ? "You"
+                      : m.sender_id === selected.company_id
+                        ? "Company"
+                        : selected.profiles.name}{" "}
+                    ·{" "}
+                    {new Date(m.created_at).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}
+                  </small>
+                </article>
+              ))}
             </div>
             <ActionForm
               op="message"

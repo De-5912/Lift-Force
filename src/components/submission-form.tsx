@@ -1,8 +1,9 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { command, type ActionResult } from "@/app/actions";
+import { type ActionResult } from "@/app/actions";
 import { rateBases, label, type Job } from "@/lib/domain";
+import { useCommandRetry } from "@/lib/use-command-retry";
 import { Field } from "./ui";
 import { Feedback } from "./action-form";
 export function SubmissionForm({
@@ -13,47 +14,48 @@ export function SubmissionForm({
   kind: "application" | "proposal";
 }) {
   const [result, setResult] = useState<ActionResult>({}),
-    [pending, start] = useTransition(),
+    { busy: pending, submit } = useCommandRetry(),
     router = useRouter();
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const items = job.job_roles
           .map((r) => ({ job_role_id: r.id, quantity: Number(f.get(r.id)) }))
           .filter((i) => i.quantity > 0);
-        start(async () => {
-          const res = await command("submit", {
-            ...Object.fromEntries(f),
-            kind,
-            job_id: job.id,
-            confirmed: f.get("confirmed") === "on",
-            items,
-            mobilization_days: Number(f.get("mobilization_days") ?? 0),
-            terms: f.get("terms") ?? "",
-          });
-          setResult(res);
-          if (res.success) {
-            router.push("/dashboard/applications");
-            router.refresh();
-          }
+        const res = await submit("submit", {
+          ...Object.fromEntries(f),
+          kind,
+          job_id: job.id,
+          confirmed: f.get("confirmed") === "on",
+          items,
+          mobilization_days: Number(f.get("mobilization_days") ?? 0),
+          terms: f.get("terms") ?? "",
         });
+        if (!res) return;
+        setResult(res);
+        if (res.success) {
+          router.push("/dashboard/applications");
+          router.refresh();
+        }
       }}
     >
       <div className="notice">
         {kind === "application"
           ? "You are applying as one individual worker."
-          : "Offer the workers you can supply. Partial team proposals are welcome."}
+          : "Offer the workers you can supply. Partial team proposals are welcome. Selection checks your declared team capacity against overlapping project commitments."}
       </div>
       {kind === "application" ? (
         <Field label="Requested role">
           <select name="job_role_id" required>
-            {job.job_roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.worker_roles.name} · {r.min_experience}+ years
-              </option>
-            ))}
+            {job.job_roles
+              .filter((r) => r.quantity > r.filled)
+              .map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.worker_roles.name} · {r.min_experience}+ years
+                </option>
+              ))}
           </select>
         </Field>
       ) : (
@@ -68,7 +70,7 @@ export function SubmissionForm({
                 name={r.id}
                 type="number"
                 min="0"
-                max={r.quantity}
+                max={r.quantity - r.filled}
                 defaultValue="0"
               />
             </Field>

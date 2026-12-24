@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { boundedJson } from "@/lib/bounded-json";
 import { z } from "zod";
 import { adminAuth, verify } from "@/lib/firebase/admin";
 import { attemptBudget } from "@/lib/firebase/limits";
@@ -79,9 +80,7 @@ export async function POST(request: Request) {
     : null;
   if (ip && !allowRequest(ip)) return reply("auth/too-many-requests", 429);
   if (!getAuthAvailability().enabled) return reply("unavailable", 503);
-  if (Number(request.headers.get("content-length")) > 10000)
-    return reply("invalid", 400);
-  const payload = input.safeParse(await request.json().catch(() => null));
+  const payload = input.safeParse(await boundedJson(request, 10_000));
   if (!payload.success) return reply("invalid", 400);
   const { idToken, refreshToken, name, role, originalPassword } = payload.data;
   const claims = await verify(idToken, true).catch(() => null);

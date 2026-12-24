@@ -201,7 +201,7 @@ export function Submissions({
             <div className="actions">
               <Link
                 className="button secondary"
-                href={`/dashboard/messages?job=${s.job_id}`}
+                href={`/dashboard/messages?job=${s.job_id}&applicant=${s.applicant_id}`}
               >
                 Message
               </Link>
@@ -245,20 +245,26 @@ export function Submissions({
                           : "Request interview"
                       }
                     />
-                    <CommandButton
-                      op="submission_status"
-                      values={{
-                        id: s.id,
-                        kind: s.kind,
-                        status: s.kind === "proposal" ? "ACCEPTED" : "SELECTED",
-                      }}
-                      label={
-                        s.kind === "proposal"
-                          ? "Accept proposal"
-                          : "Select worker"
-                      }
-                      confirm="Confirm this selection and allocate the offered manpower?"
-                    />
+                    {!s.jobs.moderated_at &&
+                      ["OPEN", "CLOSED", "IN_PROGRESS"].includes(
+                        s.jobs.status,
+                      ) && (
+                        <CommandButton
+                          op="submission_status"
+                          values={{
+                            id: s.id,
+                            kind: s.kind,
+                            status:
+                              s.kind === "proposal" ? "ACCEPTED" : "SELECTED",
+                          }}
+                          label={
+                            s.kind === "proposal"
+                              ? "Accept proposal"
+                              : "Select worker"
+                          }
+                          confirm="Confirm this selection and allocate the offered manpower?"
+                        />
+                      )}
                     <CommandButton
                       op="submission_status"
                       values={{ id: s.id, kind: s.kind, status: "REJECTED" }}
