@@ -1,5 +1,32 @@
 # Verification record
 
+## Commercial readiness production release • 24 December 2026
+
+**Release decision** — **Released to production** on [https://lift-force.vercel.app](https://lift-force.vercel.app) following explicit owner authorization. PR #2 (`feature/liftwork-commercial-readiness` @ `6eb3d8b`) merged into `main` at `d7768a2`; Vercel production deployment `dpl_8RxNxrCjBfXuN1u8s3kGR3BMnVSt` (`READY`, promoted to `lift-force.vercel.app`; prior rollback baseline `241a254`, `dpl_4dbm5E7VorDXpViFLyeNjAx5nhk7`).
+
+### Pre-cutover verification & encrypted backup
+
+- Verified PR #2 was `MERGEABLE` at `6eb3d8b578ad54be555ff6a22ea105c41e3ad1a0` with passing GitHub Actions run `51596969854` (47 automated tests, ESLint, TypeScript, production build, clean audit) and `READY` protected Vercel preview `dpl_H7Jq4NB6ko4zhtkLQaRtiNn616gL`.
+- Confirmed `kjqnwbrtubauyqkqwqap` matched the 6-migration baseline (`20260926095717`–`20261224060146`), 3 original accounts and identity mappings, 35 RLS public tables, 0 storage objects, exact staging-to-repository SQL parity for both new migrations, and the migration #8 drift guard (`private.command` single exact match).
+- Captured a fresh AES-256-GCM encrypted full logical backup (`prod-backup-kjqnwbrtubauyqkqwqap-pre-pr2.enc.json`, `352,967` encrypted bytes / `264,191` plaintext bytes, SHA-256 prefix `b8ceeb6020cfed2b...`) covering all 35 public tables, complete `auth.users` (including password hashes) and `auth.identities`, `private.*` tables, `storage.buckets`/`storage.objects`, functions, triggers, policies, constraints, grants, and 6-migration history. Verified round-trip decryption/SHA-256 integrity, dry-ran migrations #7 and #8 in isolated PGlite against the restored snapshot (`36/36` RLS public tables, `3/3` accounts/identities, `documents` limit `4194304`), and attached the encrypted archive to project resources outside Git for owner retrieval independent of the VM. Note: Supabase Free tier provides no automated physical WAL-G/PITR backups; this logical snapshot does not replace a bare-metal GoTrue/WAL-G restore.
+
+### Production database migration & integrity checks
+
+- Applied `20261224131115_commercial_workflows.sql` atomically to `kjqnwbrtubauyqkqwqap`, recorded version `20261224131115`, verified intermediate state, then applied `20261224133221_complete_after_released_selection.sql` atomically and recorded version `20261224133221`. All 8 migrations are recorded cleanly without altering the original 6.
+- Post-migration verification passed on live production: `3/3` `auth.users`, `3/3` `accounts`, `3/3` `identities` (`account_id = legacy_id`, UUIDs preserved); `36/36` public tables have RLS (`0` without RLS); `public.moderation_history` restricted to admin-only SELECT policy `staff_history`; direct `EXECUTE` revoked from `authenticated`/`anon` on `private.command`, `private.manpower_command`, `private.complete_invited_proposal`, `private.edit_requirement`, and `private.release_selection` (client access routed solely through `public.run_command` → `private.commercial_command`); all 6 commercial triggers active (`close_cancelled_requirement`, `guard_application`, `guard_commitment`, `guard_commitment_quantity`, `guard_job_lifecycle`, `guard_proposal`); migration #8 completion patch verified inside `private.command(jsonb)`; `private.command_receipts` present; `documents` bucket `file_size_limit = 4194304` (`public: false`); Firebase TPA intact (`liftwork-prod-5912`, 2 JWKS keys) and legacy Supabase Auth enabled.
+
+### Live production verification (`https://lift-force.vercel.app`)
+
+- Verified all 9 Vercel `production` environment variables isolate strictly to `liftwork-prod-5912`, `kjqnwbrtubauyqkqwqap`, and `https://lift-force.vercel.app` (zero staging leakage).
+- Public routes rendered `HTTP 200` across `390px`, `768px`, and `1440px` viewports with zero console/page errors, zero broken assets, zero horizontal overflow, and zero staging references. Protected routes redirected unauthenticated browsers to `/sign-in`; `/api/session` rejected oversized (>10,000 byte) JSON payloads (`400`) and foreign-origin requests (`403`).
+- Authorized disposable QA accounts exercised end-to-end on live production: Firebase sign-in and `__Host-` `HttpOnly` `Secure` session persistence; company requirement publication and pre-response editing (`/dashboard/requirements/[id]/edit`); worker non-admin `/dashboard/admin` denial and requirement application; vendor `/dashboard/manpower` interface and multi-role proposal submission; company `/dashboard/applications?job=<id>` review, `Select worker`, role-level fulfillment indicators (`1 of N allocated` on `/dashboard/requirements` and `1 / N` on `/requirements/[id]`), `/dashboard/deployments` `SELECTED` → `Cancel selection` → `CANCELLED` status with `job_roles.filled` restored to `0`, and replacement vendor `Accept proposal` (`SELECTED`); temporary QA admin `/dashboard/admin` rendering `Platform administration` and `Recent moderation activity` (`moderation_history`). Zero browser console/page errors occurred across all four roles.
+- Complete QA teardown verified afterward: `auth.users = 3`, `accounts = 3`, `profiles = 3`, `identities = 3`, `0` QA jobs/deployments/applications/proposals/moderation_history/command_receipts/storage_objects, and `0` remaining `@example.test` Firebase users on `liftwork-prod-5912`.
+
+### Remaining limitations
+
+- Physical Android device testing against `De-5912/Lift-Force-Android` remains outstanding for the new `CANCELLED` deployment status, the 4 MiB private document bucket limit, and new commercial workflow validation errors (explicitly acknowledged by owner prior to cutover; legacy Supabase Auth and identity mappings remain intact).
+- Confirmed deployments do not yet have structured amendment or cancellation workflows; vendor availability remains aggregate declared headcount (`profiles.team_size`) rather than named personnel rosters; uploaded private files are not malware-scanned.
+
 ## Production release verification • 24 December 2026
 
 **Release decision** — **Released to production** on [https://lift-force.vercel.app](https://lift-force.vercel.app) following explicit owner authorization. PR #1 merged into `main` at `11467bd`; live Vercel deployment `dpl_BVJex3YNtkFdkaN4Zw26pTzn4JuV` (rollback baseline `5e4b09e`, `dpl_4N311BZ6LES1NC1BRC5e43MBgbES`).
