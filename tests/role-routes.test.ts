@@ -24,7 +24,8 @@ function load<T>(path: string, dependencies: Record<string, unknown>): T {
         name.startsWith("@/components/") ||
         name === "lucide-react" ||
         name === "next/link" ||
-        name === "@/lib/domain"
+        name === "@/lib/domain" ||
+        name === "@/lib/matching"
       )
         return {};
       throw new Error(`Unexpected dependency: ${name}`);

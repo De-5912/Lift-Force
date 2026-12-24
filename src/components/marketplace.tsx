@@ -12,7 +12,7 @@ import {
 } from "@/lib/domain";
 import { locationOptions } from "@/lib/locations";
 import { durationRanges, matchesDuration } from "@/lib/duration";
-import { isUrgencyActive, matchProfileToJob } from "@/lib/matching";
+import { addDays, isUrgencyActive, matchProfileToJob } from "@/lib/matching";
 import { JobCard } from "./job-card";
 import { Empty, Field } from "./ui";
 import { SavedSearchBar } from "./saved-search-bar";
@@ -109,7 +109,8 @@ export function Marketplace({
     sort,
   ]);
 
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const sevenDaysAgo = `${addDays(today, -7)}T00:00:00.000Z`;
   const matchMap = new Map(
     profile
       ? jobs.map((j) => [
@@ -320,9 +321,26 @@ export function Marketplace({
                 ))}
               </select>
             </Field>
-            <Field label="Worker roles (multi-select)">
+            <Field label="Worker role">
+              <select
+                value={roles.length === 1 ? roles[0] : ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setRoles(v ? [v] : []);
+                  setPage(1);
+                }}
+              >
+                <option value="">Any role</option>
+                {taxonomy.roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Multi-role selection">
               <div className="role-chip-list">
-                {taxonomy.roles.slice(0, 12).map((r) => {
+                {taxonomy.roles.map((r) => {
                   const active = roles.includes(r.id);
                   return (
                     <label

@@ -9,7 +9,7 @@ import {
 } from "@/lib/data";
 import { PageTitle, Badge, Empty } from "@/components/ui";
 import { date, label } from "@/lib/domain";
-import { computeRoleFulfillment, isUrgencyActive } from "@/lib/matching";
+import { addDays, computeRoleFulfillment, isUrgencyActive } from "@/lib/matching";
 import { CommandButton } from "@/components/action-form";
 
 export default async function MyJobs() {
@@ -23,9 +23,7 @@ export default async function MyJobs() {
       getWorkerInvitations(),
     ]);
   const today = new Date().toISOString().slice(0, 10);
-  const in7Days = new Date(Date.now() + 7 * 86400000)
-    .toISOString()
-    .slice(0, 10);
+  const in7Days = addDays(today, 7);
 
   return (
     <>

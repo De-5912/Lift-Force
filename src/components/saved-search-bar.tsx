@@ -1,12 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Bookmark, Trash2 } from "lucide-react";
-import { type ActionResult } from "@/app/actions";
-import { useCommandRetry } from "@/lib/use-command-retry";
 import type { SavedSearch } from "@/lib/domain";
-import { Feedback } from "./action-form";
 
 export function SavedSearchBar({
   target,
@@ -21,13 +17,29 @@ export function SavedSearchBar({
   onApply: (filters: Record<string, unknown>) => void;
   canSave: boolean;
 }) {
-  const router = useRouter();
-  const { busy, submit } = useCommandRetry();
+  const [items, setItems] = useState<SavedSearch[]>(savedSearches);
+  const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [showInput, setShowInput] = useState(false);
-  const [result, setResult] = useState<ActionResult>({});
+  const [message, setMessage] = useState<{ error?: string; success?: string }>(
+    {},
+  );
 
   if (!canSave) return null;
+
+  const runAction = async (op: string, payload: Record<string, unknown>) => {
+    setBusy(true);
+    try {
+      const { command } = await import("@/app/actions");
+      const reqId =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : undefined;
+      return await command(op, payload, reqId);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div
@@ -44,10 +56,17 @@ export function SavedSearchBar({
           flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+        >
           <strong style={{ fontSize: "0.85rem" }}>Saved searches:</strong>
-          {savedSearches.length ? (
-            savedSearches.map((s) => (
+          {items.length ? (
+            items.map((s) => (
               <span
                 key={s.id}
                 style={{
@@ -66,7 +85,7 @@ export function SavedSearchBar({
                   style={{ padding: "2px 4px", fontSize: "0.82rem" }}
                   onClick={async () => {
                     onApply(s.filters ?? {});
-                    await submit("touch_saved_search", { id: s.id });
+                    await runAction("touch_saved_search", { id: s.id });
                   }}
                 >
                   {s.name}
@@ -81,10 +100,12 @@ export function SavedSearchBar({
                   }}
                   disabled={busy}
                   onClick={async () => {
-                    const res = await submit("delete_saved_search", {
+                    const res = await runAction("delete_saved_search", {
                       id: s.id,
                     });
-                    if (res?.success) router.refresh();
+                    if (res?.success) {
+                      setItems((prev) => prev.filter((x) => x.id !== s.id));
+                    }
                   }}
                 >
                   <Trash2 size={12} />
@@ -116,20 +137,32 @@ export function SavedSearchBar({
           onSubmit={async (e) => {
             e.preventDefault();
             if (name.trim().length < 2) {
-              setResult({ error: "Enter a name of at least 2 characters." });
+              setMessage({ error: "Enter a name of at least 2 characters." });
               return;
             }
-            const res = await submit("save_search", {
+            const res = await runAction("save_search", {
               name: name.trim(),
               target,
               filters: currentFilters,
             });
-            if (!res) return;
-            setResult(res);
-            if (res.success) {
+            setMessage(res);
+            if (res.success && res.id) {
+              const now = new Date().toISOString();
+              setItems((prev) => [
+                {
+                  id: res.id!,
+                  user_id: "",
+                  name: name.trim(),
+                  target,
+                  filters: currentFilters,
+                  last_checked_at: now,
+                  created_at: now,
+                  updated_at: now,
+                },
+                ...prev,
+              ]);
               setName("");
               setShowInput(false);
-              router.refresh();
             }
           }}
         >
@@ -148,7 +181,8 @@ export function SavedSearchBar({
           </button>
         </form>
       )}
-      <Feedback result={result} />
+      {message.error && <p className="feedback error">{message.error}</p>}
+      {message.success && <p className="feedback success">{message.success}</p>}
     </div>
   );
 }

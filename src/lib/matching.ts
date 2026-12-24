@@ -53,6 +53,12 @@ export type CommittedDeployment = {
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+export function addDays(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 export function isUrgencyActive(
   job: Pick<Job, "is_urgent" | "mobilization_deadline" | "deadline" | "status">,
   today = todayIso(),

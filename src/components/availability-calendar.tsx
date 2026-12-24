@@ -14,6 +14,7 @@ import {
   type Job,
 } from "@/lib/domain";
 import {
+  addDays,
   computePeakAllocatedCapacity,
   type CommittedDeployment,
 } from "@/lib/matching";
@@ -48,12 +49,8 @@ export function AvailabilityCalendarClient({
 
   // Build upcoming 4 fortnightly capacity windows for Vendors & Workers
   const windows = [0, 14, 28, 42].map((offset) => {
-    const s = new Date(Date.now() + offset * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    const e = new Date(Date.now() + (offset + 13) * 86400000)
-      .toISOString()
-      .slice(0, 10);
+    const s = addDays(today, offset);
+    const e = addDays(today, offset + 13);
     const allocated = computePeakAllocatedCapacity(userId, deployments, s, e);
     const overlappingDeclared = blocks.filter(
       (b) => b.start_date <= e && b.end_date >= s,

@@ -18,6 +18,7 @@ import { db } from "@/lib/supabase/server";
 import { PageTitle, Stat, Empty, Badge } from "@/components/ui";
 import { date, label, money, totalManpower } from "@/lib/domain";
 import {
+  addDays,
   computePeakAllocatedCapacity,
   isUrgencyActive,
   matchProfileToJob,
@@ -115,12 +116,8 @@ export default async function Dashboard() {
   );
 
   const today = new Date().toISOString().slice(0, 10);
-  const in7Days = new Date(Date.now() + 7 * 86400000)
-    .toISOString()
-    .slice(0, 10);
-  const in30Days = new Date(Date.now() + 30 * 86400000)
-    .toISOString()
-    .slice(0, 10);
+  const in7Days = addDays(today, 7);
+  const in30Days = addDays(today, 30);
 
   const requested = jobs.reduce(
     (n, j) => n + j.job_roles.reduce((a, r) => a + r.quantity, 0),
