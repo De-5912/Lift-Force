@@ -10,6 +10,11 @@ export function PhotoForm() {
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
+        const file = data.get("file");
+        if (!(file instanceof File) || !file.size || file.size > 2097152) {
+          setResult({ error: "Choose a JPEG or PNG up to 2 MB." });
+          return;
+        }
         start(async () => setResult(await uploadPhoto(data)));
       }}
     >

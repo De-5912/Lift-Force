@@ -177,8 +177,8 @@ export async function upload(form: FormData): Promise<ActionResult> {
     const user = await currentUser();
     if (!user) return { error: "Sign in to upload documents." };
     const file = form.get("file");
-    if (!(file instanceof File) || !file.size || file.size > 5242880)
-      return { error: "Choose a PDF, JPEG or PNG up to 5 MB." };
+    if (!(file instanceof File) || !file.size || file.size > 4194304)
+      return { error: "Choose a PDF, JPEG or PNG up to 4 MB." };
     const bytes = new Uint8Array(await file.arrayBuffer());
     const pdf = String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-";
     const png =

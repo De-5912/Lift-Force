@@ -78,11 +78,16 @@ export function UploadForm({ jobId }: { jobId?: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
+        const file = data.get("file");
+        if (!(file instanceof File) || !file.size || file.size > 4194304) {
+          setResult({ error: "Choose a PDF, JPEG or PNG up to 4 MB." });
+          return;
+        }
         start(async () => setResult(await upload(data)));
       }}
     >
       <label className="field">
-        <span>Private document (PDF, JPEG, PNG; up to 5 MB)</span>
+        <span>Private document (PDF, JPEG, PNG; up to 4 MB)</span>
         <input
           type="file"
           name="file"

@@ -69,7 +69,7 @@ All exposed tables have RLS. Clients have SELECT access under row-specific polic
 
 Role claims in mutable Auth user metadata are never used for ongoing authorization. Signup accepts a closed non-admin role allowlist once, then stores the role in `accounts`. Admin promotion requires trusted SQL.
 
-Next.js server actions add validation and their built-in origin/CSRF protection; the database independently enforces critical invariants against direct RPC calls. A per-user database command limit complements Supabase Auth limits. Uploads enforce a 5 MB limit, MIME allowlist and magic-byte checks. Profile images use public profile-media; documents remain private and authorized downloads use 60-second signed URLs. Uploads do not yet include a malware-scanning service.
+Next.js server actions add validation and their built-in origin/CSRF protection; the database independently enforces critical invariants against direct RPC calls. A per-user database command limit complements Supabase Auth limits. Uploads enforce a 4 MB document limit (within Vercel's 4.5 MB serverless payload ceiling), a 2 MB profile-image limit, MIME allowlist and magic-byte checks. Profile images use public profile-media; documents remain private and authorized downloads use 60-second signed URLs. Uploads do not yet include a malware-scanning service.
 
 ## Development
 
