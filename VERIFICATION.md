@@ -1,5 +1,38 @@
 # Verification record
 
+## Firebase migration • 24 December 2026
+
+**Release decision** — Staging exercised. Production cutover pending. The October and September entries below describe earlier versions.
+
+### Recovery and automated checks
+
+- Full clone of main at 5e4b09e, also the deployed production commit. Branch feature/firebase-auth-migration. Five baseline SQL migrations, including October 7 requirement isolation. The older four-migration and 22-test counts were historical.
+- Before edits, frozen installation, all 33 tests, ESLint, TypeScript and Next production build passed. Local Node 26.8.1, bundled pnpm 11.25.0 and a repeated frozen install with the project pin 11.19.0. Vercel uses Node 24.
+- The pinned frozen install, 41 automated tests, lint, typecheck and production build passed. The new suite includes verified-claim checks, cookie expiry/tampering/key rotation, cross-origin denial, mocked refresh responses, rate limits, route guards and the six-migration identity path. PGlite uses a minimal simulated auth.jwt, auth.users and Storage schema. PostgreSQL executes real migration logic, RLS and transactions. Route unit tests use mocked React/Next/database adapters. No emulator was used.
+- The original agent-browser smoke process stalled on Windows. Its replacement uses the existing Playwright dependency and headless Chrome. Tests now enforce browser error checks, mobile navigation and all original widths. Responsive tests passed at 390, 768 and 1440 pixels. The optional `test:staging` test passed with a verified worker.
+
+### Local production build with hosted staging services
+
+- Provisioned a new Firebase web project, email/password and Google providers, authorized local and preview origins and a 12-character minimum. Provisioned a free isolated Supabase project and applied all six migrations there. Initial Firebase tokens returned PGRST301 until the management API registered the official issuer and resolved its keys. The next five parallel onboarding requests created one account and returned one UUID.
+- Company, vendor and mobile worker email/password registration requested verification. Those isolated workflow users were confirmed via Firebase Admin. A separate user completed verification and password reset via real Firebase-generated action codes and the Liftwork action UI. Re-login with the changed password passed. A password reset request was accepted. Inbox receipt was not tested.
+- Google opened accounts.google.com. Cancellation returned control to the form. No personal Google account was used to complete consent. Duplicate registration and network-failure feedback cleared pending state. Revocation, forced near-expiry renewal against Firebase, fixed cookie deadline, tampered and expired cookies, sign-out, sign-in, and protected redirects passed.
+- Incorrect legacy password denied. Correct original password linked a confirmed Supabase user and Firebase UID. The original Supabase session refreshed after linking. Both tokens returned the same UUID. A forged ID token, request for ADMIN and foreign Origin were rejected with 401, 400 and 403. A temporary staging administrator opened the admin dashboard. Ordinary accounts redirected. A suspended staging user got 403, zero account rows and SQLSTATE 42501 on a command. The temporary promotion and suspension were reversed.
+- Browser tests saved all three profiles and skills, uploaded public profile media and fetched it anonymously, published and duplicated a multi-role requirement, created a vendor listing, invited the vendor, submitted individual and vendor responses, sent a message and observed notifications. Mobile filter disclosure, search, empty results and restoration passed for both marketplaces. The company shortlisted, selected and accepted, confirmed and completed two deployments. Two reviews persisted.
+- A worker uploaded a private PDF using Firebase-backed Storage. Worker and entitled company downloaded it with HTTP 200. An unrelated vendor received 404. This tests authorization, not PDF content or scanning.
+
+### Preview and production
+
+- Preview is restricted by Vercel Authentication. The first configured deployment failed because externalized Firebase Admin loaded ESM via CommonJS. Bundling the dependency boundary fixed it. On the 4fa0a30 preview, homepage, directories, manpower, about, contact and sign-in rendered. Worker sign-in, reload, admin denial, requirements, mobile sign-out and protected redirect passed. Temporary test access URLs must remain private.
+- The free production project was resumed with permission. Read-only audit showed 35 RLS tables, public profile-media, private documents, no duplicate normalized emails and the five original migrations. The fifth hosted migration is requirement_role_isolation at 20261007150836. Production homepage returned HTTP 200. No new provider, migration, account, seed or deployment was applied there.
+- Production advisors reported leaked-password protection disabled and performance findings for foreign keys, RLS initialization and unused indexes. No health issues were returned. Staging advisors reported RLS without a policy and index observations. Review them before release. Private identity tables intentionally allow no client access.
+
+### Still outside verified coverage
+
+Full Google consent and provider collisions, verification/resend/reset delivery to a real mailbox, production Firebase configuration, an actual Android build, concurrent capacity selection across independent clients, full live moderation and taxonomy journeys, backups/restore, and post-cutover production behavior remain outstanding. Real workflow testing used localhost against hosted staging. The protected preview received the narrower checks above. No malware scanning was added. The existing 5 MB document UI exceeds the [default Vercel request body limit](https://vercel.com/docs/functions/limitations) near the upper end. Only small uploads were verified. Check platform limits before promising 5 MB support.
+
+See [the runbook](MIGRATION_AND_ROLLBACK.md) for release gates and recovery.
+
+
 ## Production verification — 6 October 2026
 
 Production URL: https://lift-force.vercel.app. Vercel hosts Next.js from `De-5912/Lift-Force`, with `main` as the production branch. Node 24/pnpm 11.19.0 use the frozen lockfile. GitHub Actions runs tests, lint, TypeScript and build without hosted credentials.
