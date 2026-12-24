@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { adminAuth, verify } from "@/lib/firebase/admin";
+import { attemptBudget } from "@/lib/firebase/limits";
 import {
   allowedOrigin,
   cookieName,
@@ -17,6 +18,8 @@ import {
   withTimeout,
 } from "@/lib/supabase/config";
 
+const allowRequest = attemptBudget(60);
+const allowLink = attemptBudget(5);
 const input = z
   .object({
     idToken: z.string().min(20).max(5000),
@@ -71,6 +74,10 @@ async function legacyProof(email: string, password: string, uid: string) {
 }
 export async function POST(request: Request) {
   if (!allowedOrigin(request)) return reply("denied", 403);
+  const ip = process.env.VERCEL
+    ? request.headers.get("x-vercel-forwarded-for")
+    : null;
+  if (ip && !allowRequest(ip)) return reply("auth/too-many-requests", 429);
   if (!getAuthAvailability().enabled) return reply("unavailable", 503);
   if (Number(request.headers.get("content-length")) > 10000)
     return reply("invalid", 400);
@@ -79,6 +86,8 @@ export async function POST(request: Request) {
   const { idToken, refreshToken, name, role, originalPassword } = payload.data;
   const claims = await verify(idToken, true).catch(() => null);
   if (!claims) return reply("expired", 401);
+  if (originalPassword && !allowLink(claims.uid))
+    return reply("auth/too-many-requests", 429);
   try {
     const admin = adminAuth();
     if (claims.role !== "authenticated") {

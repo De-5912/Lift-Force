@@ -1,3 +1,4 @@
+import { attemptBudget } from "../src/lib/firebase/limits";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DecodedIdToken } from "firebase-admin/auth";
@@ -130,4 +131,12 @@ test("Refresh uses the Firebase endpoint, rotates tokens and rejects an invalid 
   assert.equal(renewed.idToken, "second");
   valid = false;
   await assert.rejects(refresh("revoked"), /renewal failed/);
+});
+test("Account-linking attempts are bounded independently and recover after the interval", () => {
+  const allow = attemptBudget(2);
+  assert.ok(allow("alice", 1));
+  assert.ok(allow("alice", 2));
+  assert.ok(!allow("alice", 3));
+  assert.ok(allow("bob", 3));
+  assert.ok(allow("alice", 60001));
 });

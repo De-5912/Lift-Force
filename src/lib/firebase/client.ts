@@ -27,7 +27,7 @@ export function browserAuth() {
 const errors: Record<string, string> = {
   "auth/invalid-email": "Enter a valid email address.",
   "auth/invalid-credential":
-    "Check your email and password, or use Google. For a pre-migration account, register with the same email first.",
+    "Check your email and password, or use Google. If you joined before the upgrade, register with the same email first.",
   "auth/wrong-password": "Check your email and password.",
   "auth/email-already-in-use":
     "This email is registered. Sign in or reset your password. Sign in to resend verification.",

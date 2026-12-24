@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "test": "tsx --test tests/*.test.ts",
     "seed:generate": "tsx scripts/generate-seed.ts",
+    "test:staging": "node --env-file=.env.local --env-file=.env.staging-test scripts/staging-auth.cjs",
     "test:browser": "node scripts/browser-smoke.cjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/*.{ts,cjs}\" \"tests/*.ts\""
   },

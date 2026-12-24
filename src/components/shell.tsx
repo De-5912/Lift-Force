@@ -77,7 +77,7 @@ export async function Header() {
       {!configured() && (
         <div className="demo-bar">
           <span>LOCAL PREVIEW</span> Sample profiles and requirements · Connect
-          local Supabase to enable accounts and saved changes.
+          Supabase and Firebase to enable accounts and saved changes.
         </div>
       )}
     </>
