@@ -520,6 +520,195 @@ test("Operation Liftwork III database features, workflows, and cross-account iso
         assert.equal(prefRow.notification_prefs.ADMIN, true);
       },
     );
+
+    await t.test(
+      "Migration #10 invariants: offers cannot alter confirmed deployments, negotiated vendor quantities enforce capacity, role-specific worker invites, and delegated retry idempotency",
+      async () => {
+        // 1. Create a fresh job with 2 roles (Technician + Helper)
+        const invJob = await run(1, {
+          ...baseJob,
+          title: "Invariant Check Dual Role Project",
+          lines: [
+            { role_id: id(202), quantity: 4, min_experience: 1 },
+            { role_id: id(213), quantity: 4, min_experience: 0 },
+          ],
+        });
+        const jRoles = (
+          await pg.query<{ id: string; role_id: string }>(
+            "select id,role_id from public.job_roles where job_id=$1",
+            [invJob.id],
+          )
+        ).rows;
+        const rTech = jRoles.find((r) => r.role_id === id(202))!.id;
+        const rHelp = jRoles.find((r) => r.role_id === id(213))!.id;
+
+        // 2. Invite Worker 5 specifically to rTech; Worker 5 applies to rHelp instead -> invitation must STAY PENDING
+        const w5Inv = await run(1, {
+          op: "invite_worker",
+          worker_id: id(5),
+          requirement_id: invJob.id,
+          job_role_id: rTech,
+        });
+        const w5App = await run(5, {
+          op: "submit",
+          kind: "application",
+          job_id: invJob.id,
+          job_role_id: rHelp,
+          rate: 1700,
+          rate_basis: "DAY",
+          start_date: "2099-10-15",
+          message: "Applying for helper role instead of invited tech role.",
+          experience: "5 years helper experience",
+          mobilization_days: 0,
+          terms: "",
+          confirmed: true,
+          items: [],
+        });
+        const w5InvStatus = (
+          await pg.query<{ status: string }>(
+            "select status from public.worker_invitations where id=$1",
+            [w5Inv.id],
+          )
+        ).rows[0].status;
+        assert.equal(w5InvStatus, "PENDING");
+
+        // 3. Select & confirm Worker 5 -> submitting or accepting any new commercial offer MUST fail
+        const selReqId = randomUUID();
+        await run(1, {
+          op: "submission_status",
+          request_id: selReqId,
+          id: w5App.id,
+          kind: "application",
+          status: "SELECTED",
+        });
+        // Replay exact same delegated request_id -> must succeed idempotently without duplicating project_events
+        const beforeEvents = (
+          await pg.query<{ cnt: number }>(
+            "select count(*)::int as cnt from public.project_events where job_id=$1 and event_type='SELECTION_MADE'",
+            [invJob.id],
+          )
+        ).rows[0].cnt;
+        await run(1, {
+          op: "submission_status",
+          request_id: selReqId,
+          id: w5App.id,
+          kind: "application",
+          status: "SELECTED",
+        });
+        const afterEvents = (
+          await pg.query<{ cnt: number }>(
+            "select count(*)::int as cnt from public.project_events where job_id=$1 and event_type='SELECTION_MADE'",
+            [invJob.id],
+          )
+        ).rows[0].cnt;
+        assert.equal(afterEvents, beforeEvents);
+
+        const w5DepId = (
+          await pg.query<{ id: string }>(
+            "select id from public.deployments where application_id=$1",
+            [w5App.id],
+          )
+        ).rows[0].id;
+        await run(1, { op: "deployment", id: w5DepId, status: "CONFIRMED" });
+
+        await assert.rejects(
+          () =>
+            run(1, {
+              op: "submit_offer",
+              application_id: w5App.id,
+              rate: 1200,
+              rate_basis: "DAY",
+              mobilization_date: "2099-10-15",
+              engagement_duration: "30 days",
+              payment_terms: "Net 15",
+            }),
+          /Negotiation is closed/i,
+        );
+
+        // 4. Vendor 3 (team_size=6) proposes 2 techs, negotiates quantity up to 4 techs, accepts offer -> deployment gets 4 techs;
+        //    then overlapping Company 2 job requesting 3 techs MUST fail capacity check (4 + 3 = 7 > 6)!
+        const v3Prop = await run(3, {
+          op: "submit",
+          kind: "proposal",
+          job_id: invJob.id,
+          rate: 2000,
+          rate_basis: "DAY",
+          start_date: "2099-10-15",
+          message: "Supplying initial 2 technicians.",
+          experience: "8 years vendor crew",
+          mobilization_days: 2,
+          terms: "Net 15",
+          confirmed: true,
+          items: [{ job_role_id: rTech, quantity: 2 }],
+        });
+        const v3Offer = await run(1, {
+          op: "submit_offer",
+          proposal_id: v3Prop.id,
+          roles: [{ job_role_id: rTech, quantity: 4 }],
+          rate: 1950,
+          rate_basis: "DAY",
+          mobilization_date: "2099-10-16",
+          engagement_duration: "45 days",
+          payment_terms: "Weekly",
+        });
+        await run(3, {
+          op: "respond_offer",
+          id: v3Offer.id,
+          decision: "ACCEPTED",
+        });
+        await run(1, {
+          op: "submission_status",
+          id: v3Prop.id,
+          kind: "proposal",
+          status: "ACCEPTED",
+        });
+        const v3DepQty = (
+          await pg.query<{ quantity: number; agreed_offer_id: string }>(
+            "select i.quantity, d.agreed_offer_id from public.deployments d join public.deployment_items i on i.deployment_id=d.id where d.proposal_id=$1",
+            [v3Prop.id],
+          )
+        ).rows[0];
+        assert.equal(v3DepQty.quantity, 4);
+        assert.equal(v3DepQty.agreed_offer_id, v3Offer.id);
+
+        // Competing overlapping job from Company 2 asking for 3 techs from Vendor 3 (4 + 3 = 7 > team_size 6) MUST be blocked!
+        const c2OverlapJob = await run(2, {
+          ...baseJob,
+          title: "Company 2 Overlapping Vendor Cap Job",
+          lines: [{ role_id: id(202), quantity: 4, min_experience: 1 }],
+        });
+        const c2TechRole = (
+          await pg.query<{ id: string }>(
+            "select id from public.job_roles where job_id=$1",
+            [c2OverlapJob.id],
+          )
+        ).rows[0].id;
+        const v3Prop2 = await run(3, {
+          op: "submit",
+          kind: "proposal",
+          job_id: c2OverlapJob.id,
+          rate: 2000,
+          rate_basis: "DAY",
+          start_date: "2099-10-15",
+          message: "Offering 3 technicians on overlapping dates.",
+          experience: "8 years vendor crew",
+          mobilization_days: 2,
+          terms: "Net 15",
+          confirmed: true,
+          items: [{ job_role_id: c2TechRole, quantity: 3 }],
+        });
+        await assert.rejects(
+          () =>
+            run(2, {
+              op: "submission_status",
+              id: v3Prop2.id,
+              kind: "proposal",
+              status: "ACCEPTED",
+            }),
+          /available capacity/i,
+        );
+      },
+    );
   } finally {
     await pg.close();
   }

@@ -52,9 +52,17 @@ export function OffersClient({
     null,
   );
 
-  // Eligible active submissions for starting a brand-new offer thread
+  // Eligible pre-selection submissions for starting a brand-new offer thread
   const activeSubs = submissions.filter(
-    (s) => !["REJECTED", "WITHDRAWN", "COMPLETED"].includes(s.status),
+    (s) =>
+      ![
+        "SELECTED",
+        "ACCEPTED",
+        "DEPLOYMENT_CONFIRMED",
+        "REJECTED",
+        "WITHDRAWN",
+        "COMPLETED",
+      ].includes(s.status),
   );
   const [selectedSubKey, setSelectedSubKey] = useState(() => {
     if (initialSubmissionId) {

@@ -134,7 +134,7 @@ export default async function InvitationsPage() {
                         <>
                           <Link
                             className="button small"
-                            href={`/requirements/${inv.requirement_id}/apply`}
+                            href={`/requirements/${inv.requirement_id}/apply?role=${inv.job_role_id}`}
                           >
                             Apply for role
                           </Link>
@@ -155,7 +155,7 @@ export default async function InvitationsPage() {
                       displayStatus === "ACCEPTED" && (
                         <Link
                           className="button small"
-                          href={`/requirements/${inv.requirement_id}/apply`}
+                          href={`/requirements/${inv.requirement_id}/apply?role=${inv.job_role_id}`}
                         >
                           Submit application
                         </Link>
