@@ -1,6 +1,8 @@
 const { chromium } = require("@playwright/test");
 const assert = require("node:assert/strict");
 const { mkdirSync } = require("node:fs");
+const { join } = require("node:path");
+const output = process.env.SMOKE_OUTPUT_DIR ?? "artifacts";
 const origin = process.env.SMOKE_ORIGIN ?? "http://127.0.0.1:3000";
 const routes = [
   "/",
@@ -49,7 +51,7 @@ async function smoke() {
       if (route.startsWith("/requirements") || route === "/dashboard")
         await page.waitForURL("**/sign-in");
     };
-    mkdirSync("artifacts", { recursive: true });
+    mkdirSync(output, { recursive: true });
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       for (const route of routes) {
@@ -64,10 +66,7 @@ async function smoke() {
         assert.equal(state.overlay, false, route + " has an error overlay");
         if (route === "/" && width !== 768)
           await page.screenshot({
-            path:
-              "artifacts/home-" +
-              (width === 390 ? "mobile" : "desktop") +
-              ".png",
+            path: join(output, width === 390 ? "home-mobile.png" : "home-desktop.png"),
             fullPage: true,
           });
         if (route === "/" && width === 390) {

@@ -25,7 +25,7 @@ export default async function Applications({
         }
       />
       <Submissions
-        items={await getSubmissions()}
+        items={await getSubmissions(job)}
         company={user.role === "COMPANY"}
         job={job}
       />

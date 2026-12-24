@@ -364,6 +364,8 @@ export type Job = {
   safety: string;
   status: (typeof jobStatuses)[number];
   created_at: string;
+  updated_at?: string;
+  moderated_at?: string | null;
   profiles: Profile;
   categories: Taxon;
   job_roles: JobLine[];
@@ -383,7 +385,7 @@ export type Submission = {
   terms?: string;
   job_role_id?: string;
   profiles: Profile;
-  jobs: Pick<Job, "id" | "title" | "owner_id">;
+  jobs: Pick<Job, "id" | "title" | "owner_id" | "status" | "moderated_at">;
   proposal_items?: {
     quantity: number;
     job_role_id: string;

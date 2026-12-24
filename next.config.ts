@@ -3,6 +3,13 @@ const config: NextConfig = {
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],
   poweredByHeader: false,
+  // Next dev includes server action arguments in request logs. Marketplace
+  // forms can carry private site addresses, verification notes and messages.
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/(?:dashboard|requirements|profiles|manpower)(?:[/?]|$)/],
+    },
+  },
   // Bundle the CommonJS -> ESM boundary in Admin's jwks-rsa dependency
   // for serverless runtimes with require(esm) disabled.
   transpilePackages: ["firebase-admin", "jwks-rsa", "jose"],

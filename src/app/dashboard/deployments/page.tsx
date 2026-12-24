@@ -62,25 +62,38 @@ export default async function Deployments() {
                 {addresses.find((a) => a.job_id === d.job_id)?.address}
               </p>
             )}
-            {user.id === d.jobs.owner_id && d.status !== "COMPLETED" && (
+            {user.id === d.jobs.owner_id &&
+              ["SELECTED", "CONFIRMED"].includes(d.status) && (
+                <CommandButton
+                  op="deployment"
+                  values={{
+                    id: d.id,
+                    status: d.status === "SELECTED" ? "CONFIRMED" : "COMPLETED",
+                  }}
+                  label={
+                    d.status === "SELECTED"
+                      ? "Confirm deployment"
+                      : "Mark engagement completed"
+                  }
+                  confirm={
+                    d.status === "CONFIRMED"
+                      ? "Confirm this engagement has been completed?"
+                      : undefined
+                  }
+                />
+              )}{" "}
+            {d.status === "SELECTED" && (
               <CommandButton
-                op="deployment"
-                values={{
-                  id: d.id,
-                  status: d.status === "SELECTED" ? "CONFIRMED" : "COMPLETED",
-                }}
+                op="release_selection"
+                values={{ id: d.id }}
                 label={
-                  d.status === "SELECTED"
-                    ? "Confirm deployment"
-                    : "Mark engagement completed"
+                  user.id === d.jobs.owner_id
+                    ? "Cancel selection"
+                    : "Withdraw from selection"
                 }
-                confirm={
-                  d.status === "CONFIRMED"
-                    ? "Confirm this engagement has been completed?"
-                    : undefined
-                }
+                confirm="Release this unconfirmed selection and notify the other participant?"
               />
-            )}{" "}
+            )}
             {d.status === "COMPLETED" &&
               !reviews?.some((r) => r.deployment_id === d.id) && (
                 <details>

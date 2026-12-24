@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition, type ReactNode } from "react";
-import { command, type ActionResult, upload } from "@/app/actions";
+import { type ActionResult, upload } from "@/app/actions";
+import { useCommandRetry } from "@/lib/use-command-retry";
 import { useRouter } from "next/navigation";
 export function Feedback({ result }: { result: ActionResult }) {
   return result.error || result.success ? (
@@ -28,23 +29,23 @@ export function ActionForm({
   confirm?: string;
 }) {
   const [result, setResult] = useState<ActionResult>({}),
-    [pending, start] = useTransition(),
+    { busy: pending, submit: send } = useCommandRetry(),
     router = useRouter();
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const form = e.currentTarget;
         if (confirm && !window.confirm(confirm)) return;
         const fields = Object.fromEntries(new FormData(form));
-        start(async () => {
-          const res = await command(op, { ...values, ...fields });
-          setResult(res);
-          if (res.success) {
-            if (redirectTo) router.push(redirectTo);
-            router.refresh();
-          }
-        });
+        const res = await send(op, { ...values, ...fields });
+        if (!res) return;
+        setResult(res);
+        if (res.success) {
+          if (op === "message") form.reset();
+          if (redirectTo) router.push(redirectTo);
+          router.refresh();
+        }
       }}
     >
       {children}
@@ -83,7 +84,16 @@ export function UploadForm({ jobId }: { jobId?: string }) {
           setResult({ error: "Choose a PDF, JPEG or PNG up to 4 MB." });
           return;
         }
-        start(async () => setResult(await upload(data)));
+        start(async () => {
+          try {
+            setResult(await upload(data));
+          } catch {
+            setResult({
+              error:
+                "The upload response was interrupted. Check your documents before retrying.",
+            });
+          }
+        });
       }}
     >
       <label className="field">

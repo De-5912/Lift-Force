@@ -30,7 +30,29 @@ export default async function MyJobs() {
               </div>
               <Badge>{label(j.status)}</Badge>
             </div>
+            <ul aria-label="Manpower fulfilment">
+              {j.job_roles.map((role) => (
+                <li key={role.id}>
+                  {role.worker_roles.name} · {role.filled} of {role.quantity}{" "}
+                  allocated · {role.quantity - role.filled} remaining
+                </li>
+              ))}
+            </ul>
+            {j.moderated_at && (
+              <p className="notice">A moderator has closed this requirement.</p>
+            )}
             <div className="actions">
+              {!j.moderated_at &&
+                ["DRAFT", "OPEN", "PAUSED", "CLOSED", "EXPIRED"].includes(
+                  j.status,
+                ) && (
+                  <Link
+                    className="button secondary"
+                    href={`/dashboard/requirements/${j.id}/edit`}
+                  >
+                    Edit requirement
+                  </Link>
+                )}
               <Link
                 className="button"
                 href={`/dashboard/applications?job=${j.id}`}
@@ -53,13 +75,14 @@ export default async function MyJobs() {
                   confirm="Close this requirement as completed? All deployments must already be complete; remaining unfilled roles will stop accepting applications."
                 />
               )}
-              {["DRAFT", "PAUSED", "CLOSED"].includes(j.status) && (
-                <CommandButton
-                  op="job_status"
-                  values={{ id: j.id, status: "OPEN" }}
-                  label="Publish"
-                />
-              )}
+              {!j.moderated_at &&
+                ["DRAFT", "PAUSED", "CLOSED", "EXPIRED"].includes(j.status) && (
+                  <CommandButton
+                    op="job_status"
+                    values={{ id: j.id, status: "OPEN" }}
+                    label="Publish"
+                  />
+                )}
               {j.status === "OPEN" && (
                 <>
                   <CommandButton
@@ -74,7 +97,9 @@ export default async function MyJobs() {
                   />
                 </>
               )}
-              {["DRAFT", "OPEN", "PAUSED"].includes(j.status) && (
+              {["DRAFT", "OPEN", "PAUSED", "CLOSED", "EXPIRED"].includes(
+                j.status,
+              ) && (
                 <CommandButton
                   op="job_status"
                   values={{ id: j.id, status: "CANCELLED" }}

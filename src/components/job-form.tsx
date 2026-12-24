@@ -1,19 +1,23 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
-import { command, type ActionResult } from "@/app/actions";
+import { type ActionResult } from "@/app/actions";
 import { rateBases, label, type Job, type Taxon } from "@/lib/domain";
+import { useCommandRetry } from "@/lib/use-command-retry";
 import { Field } from "./ui";
 import { Feedback } from "./action-form";
 import { RequirementExtras } from "./requirement-extras";
 export function JobForm({
   taxonomy,
   source,
+  editAddress,
 }: {
   taxonomy: { categories: Taxon[]; roles: Taxon[]; skills: Taxon[] };
   source?: Job;
+  editAddress?: string;
 }) {
+  const editing = editAddress !== undefined;
   const [lines, setLines] = useState(
     source?.job_roles.map((r) => ({
       key: r.id,
@@ -30,7 +34,7 @@ export function JobForm({
     ],
   );
   const [result, setResult] = useState<ActionResult>({}),
-    [pending, start] = useTransition(),
+    { busy: pending, submit } = useCommandRetry(),
     router = useRouter();
   const input = (name: keyof Job, type = "text", required = true) => (
     <input
@@ -42,7 +46,7 @@ export function JobForm({
   );
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const payload = {
@@ -61,14 +65,19 @@ export function JobForm({
           publish: f.get("publication") === "OPEN",
           overtime: f.has("overtime"),
         };
-        start(async () => {
-          const res = await command("create_job", payload);
-          setResult(res);
-          if (res.success && res.id) {
-            router.push(`/requirements/${res.id}`);
-            router.refresh();
-          }
-        });
+        const res = editing
+          ? await submit("edit_requirement", {
+              ...payload,
+              id: source?.id,
+              updated_at: source?.updated_at,
+            })
+          : await submit("create_job", payload);
+        if (!res) return;
+        setResult(res);
+        if (res.success && res.id) {
+          router.push(`/requirements/${res.id}`);
+          router.refresh();
+        }
       }}
     >
       <div className="panel">
@@ -79,7 +88,9 @@ export function JobForm({
             minLength={8}
             maxLength={180}
             required
-            defaultValue={source ? `${source.title} (copy)` : ""}
+            defaultValue={
+              source ? (editing ? source.title : `${source.title} (copy)`) : ""
+            }
             placeholder="Installation manpower — residential tower project"
           />
         </Field>
@@ -121,7 +132,11 @@ export function JobForm({
           label="Exact site address"
           hint="Visible only to your company and selected applicants."
         >
-          <textarea name="address" maxLength={1000} />
+          <textarea
+            name="address"
+            maxLength={1000}
+            defaultValue={editAddress}
+          />
         </Field>
       </div>
       <div className="panel">
@@ -200,14 +215,20 @@ export function JobForm({
                   <input
                     name={`desired_skills_${i}`}
                     maxLength={1000}
-                    defaultValue={source?.job_roles[i]?.desired_skills}
+                    defaultValue={
+                      source?.job_roles.find((role) => role.id === line.key)
+                        ?.desired_skills
+                    }
                   />
                 </Field>
                 <Field label="Certifications required">
                   <input
                     name={`certifications_${i}`}
                     maxLength={1000}
-                    defaultValue={source?.job_roles[i]?.certifications}
+                    defaultValue={
+                      source?.job_roles.find((role) => role.id === line.key)
+                        ?.certifications
+                    }
                   />
                 </Field>
                 <Field label="Role budget (₹; 0 if unspecified)">
@@ -215,7 +236,10 @@ export function JobForm({
                     name={`budget_${i}`}
                     type="number"
                     min="0"
-                    defaultValue={source?.job_roles[i]?.budget ?? 0}
+                    defaultValue={
+                      source?.job_roles.find((role) => role.id === line.key)
+                        ?.budget ?? 0
+                    }
                   />
                 </Field>
               </div>
@@ -374,12 +398,14 @@ export function JobForm({
             defaultValue={source?.safety}
           />
         </Field>
-        <Field label="Publication">
-          <select name="publication">
-            <option value="OPEN">Publish and accept applications</option>
-            <option value="DRAFT">Save as draft</option>
-          </select>
-        </Field>
+        {!editing && (
+          <Field label="Publication">
+            <select name="publication">
+              <option value="OPEN">Publish and accept applications</option>
+              <option value="DRAFT">Save as draft</option>
+            </select>
+          </Field>
+        )}
         <button className="button" disabled={pending}>
           {pending ? "Saving requirement…" : "Save requirement"}
         </button>

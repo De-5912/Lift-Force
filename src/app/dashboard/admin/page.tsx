@@ -9,24 +9,45 @@ export default async function Admin() {
     command: { op: "admin_stats" },
   });
   if (countsError) throw new Error(countsError.message);
-  const [accounts, requests, reports, jobs, manpower, taxonomy, industries] =
-    await Promise.all([
-      client.from("accounts").select("id,role,suspended,profiles(name)"),
-      client
-        .from("verification_requests")
-        .select("*,profiles(name)")
-        .eq("status", "PENDING"),
-      client.from("reports").select("*").eq("status", "OPEN"),
-      client.from("jobs").select("id,title,status"),
-      client
-        .from("vendor_manpower_listings")
-        .select(
-          "id,title,status,vendor_id,profiles!vendor_manpower_listings_vendor_id_fkey(name)",
-        ),
-      getTaxonomy(),
-      client.from("industries").select("id,name"),
-    ]);
-  for (const r of [accounts, requests, reports, jobs, manpower, industries])
+  const [
+    accounts,
+    requests,
+    reports,
+    jobs,
+    manpower,
+    taxonomy,
+    industries,
+    history,
+  ] = await Promise.all([
+    client.from("accounts").select("id,role,suspended,profiles(name)"),
+    client
+      .from("verification_requests")
+      .select("*,profiles(name)")
+      .eq("status", "PENDING"),
+    client.from("reports").select("*").eq("status", "OPEN"),
+    client.from("jobs").select("id,title,status,moderated_at"),
+    client
+      .from("vendor_manpower_listings")
+      .select(
+        "id,title,status,vendor_id,profiles!vendor_manpower_listings_vendor_id_fkey(name)",
+      ),
+    getTaxonomy(),
+    client.from("industries").select("id,name"),
+    client
+      .from("moderation_history")
+      .select("id,actor_id,operation,target_id,decision,created_at")
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
+  for (const r of [
+    accounts,
+    requests,
+    reports,
+    jobs,
+    manpower,
+    industries,
+    history,
+  ])
     if (r.error) throw new Error(r.error.message);
   return (
     <>
@@ -56,6 +77,41 @@ export default async function Admin() {
           }
         />
       </div>
+      <section className="panel">
+        <h2>Recent moderation activity</h2>
+        {!history.data?.length && (
+          <p>No actions recorded since moderation history was enabled.</p>
+        )}
+        <ul>
+          {history.data?.map((entry) => (
+            <li key={entry.id}>
+              {new Date(entry.created_at).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+              })}{" "}
+              · {entry.operation.replaceAll("_", " ")}
+              {entry.decision && ` · ${entry.decision}`} · Staff ${""}
+              <code>{entry.actor_id}</code>
+              {entry.target_id && (
+                <>
+                  {" "}
+                  · Record <code>{entry.target_id}</code>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {jobs.data
+          ?.filter((job) => job.moderated_at)
+          .map((job) => (
+            <CommandButton
+              key={job.id}
+              op="restore_requirement"
+              values={{ id: job.id }}
+              label={`Allow republishing ${job.title}`}
+              confirm="Lift the moderation hold and leave publication to the company?"
+            />
+          ))}
+      </section>
       <section className="panel">
         <h2>Verification requests</h2>
         {!requests.data?.length && <p>No pending verification requests.</p>}
