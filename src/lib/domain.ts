@@ -133,6 +133,11 @@ export const jobSchema = z
     skills: z.array(uuid).max(30),
     lines: z.array(roleLineSchema).min(1).max(20),
     publish: z.boolean(),
+    is_urgent: z.coerce.boolean().default(false),
+    mobilization_deadline: z.preprocess(
+      (v) => (v === "" || v === null || v === undefined ? null : v),
+      z.iso.date().nullable().default(null),
+    ),
   })
   .superRefine((j, ctx) => {
     if (j.max_team_size < j.min_team_size)
@@ -149,6 +154,11 @@ export const jobSchema = z
       ctx.addIssue({
         code: "custom",
         message: "Application deadline must be on or before the start date.",
+      });
+    if (j.is_urgent && j.mobilization_deadline && j.mobilization_deadline > j.end_date)
+      ctx.addIssue({
+        code: "custom",
+        message: "Mobilization deadline must be on or before the project end date.",
       });
     if (j.max_rate < j.min_rate)
       ctx.addIssue({
@@ -363,6 +373,8 @@ export type Job = {
   tools: string;
   safety: string;
   status: (typeof jobStatuses)[number];
+  is_urgent?: boolean;
+  mobilization_deadline?: string | null;
   created_at: string;
   updated_at?: string;
   moderated_at?: string | null;
@@ -507,3 +519,189 @@ export const canAllocate = (
   filled: number,
   offered: number,
 ) => Number.isInteger(offered) && offered > 0 && filled + offered <= capacity;
+
+export const workerInvitationStatuses = [
+  "PENDING",
+  "ACCEPTED",
+  "DECLINED",
+  "WITHDRAWN",
+  "EXPIRED",
+] as const;
+
+export const offerStatuses = [
+  "OPEN",
+  "COUNTERED",
+  "ACCEPTED",
+  "REJECTED",
+  "WITHDRAWN",
+  "SUPERSEDED",
+] as const;
+
+export const availabilityStatuses = [
+  "AVAILABLE",
+  "UNAVAILABLE",
+  "PARTIAL",
+] as const;
+
+export const notificationCategories = [
+  "APPLICATION",
+  "PROPOSAL",
+  "INVITATION",
+  "NEGOTIATION",
+  "MESSAGE",
+  "DEPLOYMENT",
+  "VERIFICATION",
+  "ADMIN",
+  "GENERAL",
+] as const;
+
+export type PreferredContact = {
+  id: string;
+  company_id: string;
+  contact_id: string;
+  category: string;
+  labels: string[];
+  private_notes: string;
+  created_at: string;
+  updated_at: string;
+  contact: Profile;
+};
+
+export type WorkerInvitation = {
+  id: string;
+  company_id: string;
+  worker_id: string;
+  requirement_id: string;
+  job_role_id: string;
+  message: string;
+  status: (typeof workerInvitationStatuses)[number];
+  expires_at: string | null;
+  created_at: string;
+  responded_at: string | null;
+  jobs: Pick<
+    Job,
+    "id" | "title" | "owner_id" | "status" | "deadline" | "city" | "start_date" | "end_date"
+  >;
+  job_roles: {
+    id: string;
+    role_id: string;
+    quantity: number;
+    filled: number;
+    worker_roles: Taxon;
+  };
+  company: Pick<Profile, "id" | "name" | "verified">;
+  worker: Pick<
+    Profile,
+    "id" | "name" | "verified" | "primary_role" | "city" | "experience" | "expected_rate" | "availability"
+  >;
+};
+
+export type RequirementTemplate = {
+  id: string;
+  company_id: string;
+  name: string;
+  category_label: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type OfferRoleLine = {
+  job_role_id: string;
+  role_name: string;
+  quantity: number;
+};
+
+export type CommercialOffer = {
+  id: string;
+  job_id: string;
+  application_id: string | null;
+  proposal_id: string | null;
+  company_id: string;
+  counterparty_id: string;
+  proposed_by: string;
+  revision: number;
+  parent_offer_id: string | null;
+  status: (typeof offerStatuses)[number];
+  roles_snapshot: OfferRoleLine[];
+  rate: number;
+  rate_basis: string;
+  mobilization_date: string;
+  engagement_duration: string;
+  overtime_terms: string;
+  accommodation: string;
+  transportation: string;
+  food: string;
+  other_facilities: string;
+  payment_terms: string;
+  additional_conditions: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  jobs: Pick<
+    Job,
+    "id" | "title" | "city" | "start_date" | "end_date" | "status" | "owner_id"
+  >;
+  company: Pick<Profile, "id" | "name" | "verified">;
+  counterparty: Pick<Profile, "id" | "name" | "verified" | "kind">;
+  proposer: Pick<Profile, "id" | "name">;
+};
+
+export type AvailabilityBlock = {
+  id: string;
+  user_id: string;
+  start_date: string;
+  end_date: string;
+  status: (typeof availabilityStatuses)[number];
+  available_headcount: number | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SavedSearch = {
+  id: string;
+  user_id: string;
+  name: string;
+  target: "requirements" | "manpower" | "workers" | "vendors";
+  filters: Record<string, unknown>;
+  last_checked_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RecentView = {
+  id: string;
+  user_id: string;
+  entity_type: "worker" | "vendor" | "requirement" | "manpower";
+  entity_id: string;
+  viewed_at: string;
+};
+
+export type ProjectEvent = {
+  id: number;
+  job_id: string;
+  actor_id: string | null;
+  subject_id: string | null;
+  event_type: string;
+  visibility: "OWNER" | "PARTICIPANT" | "ADMIN";
+  summary: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  actor?: Pick<Profile, "id" | "name"> | null;
+};
+
+export type UserPreferences = {
+  notification_prefs: Record<string, boolean>;
+  onboarding_dismissed: boolean;
+};
+
+export type NotificationItem = {
+  id: string;
+  title: string;
+  href: string;
+  category: (typeof notificationCategories)[number];
+  read_at: string | null;
+  created_at: string;
+};
+

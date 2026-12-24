@@ -64,6 +64,10 @@ export function JobForm({
           vendors: f.has("vendors"),
           publish: f.get("publication") === "OPEN",
           overtime: f.has("overtime"),
+          is_urgent: f.has("is_urgent"),
+          mobilization_deadline: f.has("is_urgent")
+            ? (f.get("mobilization_deadline") || null)
+            : null,
         };
         const res = editing
           ? await submit("edit_requirement", {
@@ -292,6 +296,13 @@ export function JobForm({
           <Field label="Application deadline">
             {input("deadline", "date")}
           </Field>
+          <Field label="Mobilization deadline (optional, for urgent roles)">
+            <input
+              name="mobilization_deadline"
+              type="date"
+              defaultValue={source?.mobilization_deadline ?? ""}
+            />
+          </Field>
           <Field label="Duration">
             <input
               name="duration"
@@ -390,6 +401,14 @@ export function JobForm({
             defaultChecked={source?.vendors ?? true}
           />
           Accept vendor manpower proposals
+        </label>
+        <label className="check">
+          <input
+            name="is_urgent"
+            type="checkbox"
+            defaultChecked={Boolean(source?.is_urgent)}
+          />
+          Mark as urgent short-term mobilization requirement
         </label>
         <Field label="Safety requirements & special instructions">
           <textarea

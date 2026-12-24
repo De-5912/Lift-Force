@@ -210,4 +210,222 @@ export async function getVendorInvitations(): Promise<VendorInvitation[]> {
   return data as unknown as VendorInvitation[];
 }
 
+export async function getPreferredContacts(): Promise<
+  import("./domain").PreferredContact[]
+> {
+  if (!configured()) return [];
+  const user = await currentUser();
+  if (!user || user.role !== "COMPANY") return [];
+  const client = await db();
+  const { data, error } = await client
+    .from("preferred_contacts")
+    .select(
+      "*,contact:profiles!preferred_contacts_contact_id_fkey(*,profile_skills(skills(id,name)),profile_roles(worker_roles(id,name)))",
+    )
+    .order("updated_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data as unknown as Array<
+    import("./domain").PreferredContact & {
+      contact: Profile & {
+        profile_skills?: { skills: Taxon }[];
+        profile_roles?: { worker_roles: Taxon }[];
+      };
+    }
+  >).map((row) => ({
+    ...row,
+    contact: {
+      ...row.contact,
+      skills: row.contact.profile_skills?.map((s) => s.skills) ?? [],
+      supplied_roles:
+        row.contact.profile_roles?.map((r) => r.worker_roles) ?? [],
+    },
+  }));
+}
+
+export async function getWorkerInvitations(): Promise<
+  import("./domain").WorkerInvitation[]
+> {
+  if (!configured()) return [];
+  await requireUser();
+  const client = await db();
+  const { data, error } = await client
+    .from("worker_invitations")
+    .select(
+      "*,jobs!worker_invitations_requirement_id_fkey!inner(id,title,owner_id,status,deadline,city,start_date,end_date),job_roles!worker_invitations_job_role_id_fkey(id,role_id,quantity,filled,worker_roles(id,name)),company:profiles!worker_invitations_company_id_fkey(id,name,verified),worker:profiles!worker_invitations_worker_id_fkey(id,name,verified,primary_role,city,experience,expected_rate,availability)",
+    )
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").WorkerInvitation[];
+}
+
+export async function getRequirementTemplates(): Promise<
+  import("./domain").RequirementTemplate[]
+> {
+  if (!configured()) return [];
+  const user = await currentUser();
+  if (!user || user.role !== "COMPANY") return [];
+  const client = await db();
+  const { data, error } = await client
+    .from("requirement_templates")
+    .select("*")
+    .order("updated_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").RequirementTemplate[];
+}
+
+export async function getCommercialOffers(
+  jobId?: string,
+): Promise<import("./domain").CommercialOffer[]> {
+  if (!configured()) return [];
+  await requireUser();
+  const client = await db();
+  let query = client
+    .from("commercial_offers")
+    .select(
+      "*,jobs!commercial_offers_job_id_fkey(id,title,city,start_date,end_date,status,owner_id),company:profiles!commercial_offers_company_id_fkey(id,name,verified),counterparty:profiles!commercial_offers_counterparty_id_fkey(id,name,verified,kind),proposer:profiles!commercial_offers_proposed_by_fkey(id,name)",
+    )
+    .order("created_at", { ascending: false });
+  if (jobId) query = query.eq("job_id", jobId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").CommercialOffer[];
+}
+
+export async function getAvailabilityBlocks(
+  userId?: string,
+): Promise<import("./domain").AvailabilityBlock[]> {
+  if (!configured()) return [];
+  const user = await currentUser();
+  if (!user) return [];
+  const client = await db();
+  let query = client
+    .from("availability_blocks")
+    .select("*")
+    .order("start_date", { ascending: true });
+  if (userId) query = query.eq("user_id", userId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").AvailabilityBlock[];
+}
+
+export async function getCommittedDeployments(
+  jobId?: string,
+): Promise<import("./matching").CommittedDeployment[]> {
+  if (!configured()) return [];
+  await requireUser();
+  const client = await db();
+  let query = client
+    .from("deployments")
+    .select(
+      "id,job_id,applicant_id,status,agreed_offer_id,created_at,updated_at,jobs(id,title,city,start_date,end_date,owner_id,status),profiles!deployments_applicant_id_fkey(id,name,kind,team_size),deployment_items(job_role_id,quantity,job_roles(worker_roles(name)))",
+    )
+    .order("created_at", { ascending: false });
+  if (jobId) query = query.eq("job_id", jobId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./matching").CommittedDeployment[];
+}
+
+export async function getSavedSearches(
+  target?: import("./domain").SavedSearch["target"],
+): Promise<import("./domain").SavedSearch[]> {
+  if (!configured()) return [];
+  const user = await currentUser();
+  if (!user) return [];
+  const client = await db();
+  let query = client
+    .from("saved_searches")
+    .select("*")
+    .order("updated_at", { ascending: false });
+  if (target) query = query.eq("target", target);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").SavedSearch[];
+}
+
+export async function getRecentViews(): Promise<
+  import("./domain").RecentView[]
+> {
+  if (!configured()) return [];
+  const user = await currentUser();
+  if (!user) return [];
+  const client = await db();
+  const { data, error } = await client
+    .from("recent_views")
+    .select("*")
+    .order("viewed_at", { ascending: false })
+    .limit(40);
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").RecentView[];
+}
+
+export async function getProjectEvents(
+  jobId: string,
+): Promise<import("./domain").ProjectEvent[]> {
+  if (!configured()) return [];
+  await requireUser();
+  const client = await db();
+  const { data, error } = await client
+    .from("project_events")
+    .select("*,actor:profiles!project_events_actor_id_fkey(id,name)")
+    .eq("job_id", jobId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").ProjectEvent[];
+}
+
+export async function getUserPreferences(): Promise<
+  import("./domain").UserPreferences
+> {
+  const defaults: import("./domain").UserPreferences = {
+    notification_prefs: {
+      APPLICATION: true,
+      PROPOSAL: true,
+      INVITATION: true,
+      NEGOTIATION: true,
+      MESSAGE: true,
+      DEPLOYMENT: true,
+      VERIFICATION: true,
+      ADMIN: true,
+    },
+    onboarding_dismissed: false,
+  };
+  if (!configured()) return defaults;
+  const user = await currentUser();
+  if (!user) return defaults;
+  const client = await db();
+  const { data, error } = await client
+    .from("user_preferences")
+    .select("notification_prefs,onboarding_dismissed")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (error || !data) return defaults;
+  return {
+    notification_prefs: {
+      ...defaults.notification_prefs,
+      ...(data.notification_prefs as Record<string, boolean>),
+      VERIFICATION: true,
+      ADMIN: true,
+    },
+    onboarding_dismissed: Boolean(data.onboarding_dismissed),
+  };
+}
+
+export async function getNotifications(): Promise<
+  import("./domain").NotificationItem[]
+> {
+  if (!configured()) return [];
+  await requireUser();
+  const client = await db();
+  const { data, error } = await client
+    .from("notifications")
+    .select("id,title,href,category,read_at,created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return data as unknown as import("./domain").NotificationItem[];
+}
+
 export const getJobs = getMarketplaceJobs;
+
