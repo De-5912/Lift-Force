@@ -1,50 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import {
-  id,
-  categoryNames,
-  roleNames,
-  skillNames,
-  demoJobs,
-} from "../src/lib/demo";
+import { id, demoJobs } from "../src/lib/demo";
 
 test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) => {
   const pg = new PGlite();
   try {
-    await pg.exec(
-      `create role anon; create role authenticated; create schema auth; create schema storage; create table auth.users(id uuid primary key,raw_user_meta_data jsonb,email text,email_confirmed_at timestamptz); create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,jsonb_build_object('iss','https://legacy/auth/v1','role','authenticated','aud','authenticated','sub',nullif(current_setting('request.jwt.claim.sub',true),''))) $$; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]); create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text); alter table storage.objects enable row level security; create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`,
-    );
+    await pg.exec(readFileSync("tests/fixtures/supabase.sql", "utf8"));
     const migrations = readdirSync("supabase/migrations")
-      .filter(
-        (file) =>
-          file.endsWith("_workforce_core.sql") ||
-          file.endsWith("_available_manpower_marketplace.sql") ||
-          file.endsWith("_manpower_invitation_listing_index.sql") ||
-          file.endsWith("_requirement_role_isolation.sql") ||
-          file.endsWith("_firebase_identity.sql"),
-      )
+      .filter((file) => file.endsWith(".sql"))
       .sort();
     for (const file of migrations)
       await pg.exec(readFileSync(`supabase/migrations/${file}`, "utf8"));
     await pg.exec(
       "grant usage on schema storage to authenticated;grant select,insert on storage.objects to authenticated;",
     );
-    await pg.query("insert into public.industries(id,name) values($1,$2)", [
-      id(50),
-      "Elevators",
-    ]);
-    for (const [table, names, offset] of [
-      ["categories", categoryNames, 100],
-      ["worker_roles", roleNames, 200],
-      ["skills", skillNames, 300],
-    ] as const)
-      for (const [i, name] of names.entries())
-        await pg.query(
-          `insert into public.${table}(id,industry_id,name) values($1,$2,$3)`,
-          [id(offset + i), id(50), name],
-        );
     for (const [n, role] of [
       [1, "COMPANY"],
       [2, "COMPANY"],
@@ -292,11 +264,21 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
         await pg.query("update public.jobs set status='OPEN' where id=$1", [
           jobId,
         ]);
-        const expired = await run(1, {
+        const expiredInput = {
           ...base,
           title: "Expired private requirement",
           deadline: "2020-01-01",
-        });
+        };
+        await assert.rejects(
+          run(1, expiredInput),
+          /current application deadline/,
+        );
+        const expired = await run(1, { ...expiredInput, publish: false });
+        // Simulate a previously open row whose deadline elapsed.
+        await pg.query("select set_config('request.jwt.claim.sub','',false)");
+        await pg.query("update public.jobs set status='OPEN' where id=$1", [
+          expired.id,
+        ]);
         for (const actor of [3, 4])
           await asUser(actor, async () =>
             assert.equal(
@@ -1074,6 +1056,434 @@ test("PostgreSQL end-to-end workflows and adversarial authorization", async (t) 
             0,
           );
         });
+      },
+    );
+    await t.test(
+      "Amendment, competing demand, partial fulfilment and cancellation",
+      async () => {
+        await pg.exec("delete from private.rate_limits");
+        await pg.query("update accounts set suspended=false where id=$1", [
+          id(4),
+        ]);
+        const schedule = {
+          start_date: "2098-08-01",
+          end_date: "2098-09-05",
+          deadline: "2098-07-31",
+        };
+        const one = (
+          await run(1, {
+            ...base,
+            ...schedule,
+            title: "Commercial installation package",
+            publish: false,
+          })
+        ).id!;
+        const two = (
+          await run(2, {
+            ...base,
+            ...schedule,
+            title: "Overlapping vendor requirement",
+          })
+        ).id!;
+        const changed = await pg.query<{ updated_at: string }>(
+          "select updated_at::text from jobs where id=$1",
+          [one],
+        );
+        const amend = {
+          ...base,
+          ...schedule,
+          op: "edit_requirement",
+          id: one,
+          updated_at: changed.rows[0].updated_at,
+          title: "Postponed installation package",
+          address: "Revised private site",
+          lines: [
+            { role_id: id(202), quantity: 20, min_experience: 3 },
+            { role_id: id(213), quantity: 5, min_experience: 3 },
+            { role_id: id(214), quantity: 3, min_experience: 3 },
+          ],
+        };
+        await assert.rejects(run(2, amend), /Requirement access denied/);
+        await run(1, amend);
+        await assert.rejects(run(1, amend), /changed/);
+        assert.equal(
+          (
+            await pg.query<{ address: string }>(
+              "select address from job_private where job_id=$1",
+              [one],
+            )
+          ).rows[0].address,
+          "Revised private site",
+        );
+        await run(1, { op: "job_status", id: one, status: "OPEN" });
+        const primary = (
+          await pg.query<{ id: string }>(
+            "select id from job_roles where job_id=$1 and role_id=$2",
+            [one, id(202)],
+          )
+        ).rows[0].id;
+        const other = (
+          await pg.query<{ id: string }>(
+            "select id from job_roles where job_id=$1 and role_id=$2",
+            [two, id(202)],
+          )
+        ).rows[0].id;
+        await pg.query("update profiles set team_size=5 where id=$1", [id(3)]);
+        const offer = (job: string, line: string) => ({
+          ...proposal,
+          job_id: job,
+          start_date: schedule.start_date,
+          items: [{ job_role_id: line, quantity: 4 }],
+        });
+        const a = (await run(3, offer(one, primary))).id!;
+        const b = (await run(3, offer(two, other))).id!;
+        const accept = (id: string) => ({
+          op: "submission_status",
+          kind: "proposal",
+          status: "ACCEPTED",
+          id,
+        });
+        const selection = (await run(1, accept(a))).id!;
+        await assert.rejects(run(2, accept(b)), /available capacity/);
+        assert.equal(
+          (
+            await pg.query<{ filled: number }>(
+              "select filled from job_roles where id=$1",
+              [other],
+            )
+          ).rows[0].filled,
+          0,
+        );
+        assert.equal(
+          (
+            await pg.query<{ status: string }>(
+              "select status from proposals where id=$1",
+              [b],
+            )
+          ).rows[0].status,
+          "SUBMITTED",
+        );
+        const workerA = (
+          await run(4, {
+            ...app,
+            job_id: one,
+            job_role_id: primary,
+            start_date: schedule.start_date,
+          })
+        ).id!;
+        const workerB = (
+          await run(4, {
+            ...app,
+            job_id: two,
+            job_role_id: other,
+            start_date: schedule.start_date,
+          })
+        ).id!;
+        const selectWorker = (id: string) => ({
+          op: "submission_status",
+          kind: "application",
+          status: "SELECTED",
+          id,
+        });
+        const workerDeployment = (await run(1, selectWorker(workerA))).id!;
+        await assert.rejects(
+          run(2, selectWorker(workerB)),
+          /available capacity/,
+        );
+        await assert.rejects(
+          run(2, { op: "release_selection", id: selection }),
+          /access denied/,
+        );
+        await run(3, { op: "release_selection", id: selection });
+        await run(3, { op: "release_selection", id: selection });
+        const otherSelection = (await run(2, accept(b))).id!;
+        await run(2, { op: "release_selection", id: otherSelection });
+        await run(2, { op: "job_status", id: two, status: "CANCELLED" });
+        assert.equal(
+          (
+            await pg.query<{ status: string }>(
+              "select status from applications where id=$1",
+              [workerB],
+            )
+          ).rows[0].status,
+          "REJECTED",
+        );
+        await run(1, {
+          op: "deployment",
+          id: workerDeployment,
+          status: "CONFIRMED",
+        });
+        assert.equal(
+          (
+            await pg.query<{ status: string }>(
+              "select status from jobs where id=$1",
+              [one],
+            )
+          ).rows[0].status,
+          "OPEN",
+        );
+        await run(5, {
+          ...app,
+          job_id: one,
+          job_role_id: primary,
+          start_date: schedule.start_date,
+        });
+        await assert.rejects(
+          run(4, { op: "release_selection", id: workerDeployment }),
+          /unconfirmed/,
+        );
+        await run(1, {
+          op: "deployment",
+          id: workerDeployment,
+          status: "COMPLETED",
+        });
+        await run(1, { op: "job_status", id: one, status: "COMPLETED" });
+        await asUser(3, async () =>
+          assert.equal(
+            (await pg.query("select * from job_private where job_id=$1", [one]))
+              .rows.length,
+            0,
+          ),
+        );
+        // Restore this fixture profile for the older, independent scenarios.
+        await pg.query("update profiles set team_size=0 where id=$1", [id(3)]);
+      },
+    );
+
+    await t.test(
+      "Fill 20 technicians, five supervisors and three commissioning slots across three parties",
+      async () => {
+        await pg.query("update accounts set suspended=false where id=$1", [
+          id(6),
+        ]);
+        await pg.query("update profiles set team_size=30 where id in ($1,$2)", [
+          id(3),
+          id(6),
+        ]);
+        const dates = {
+          start_date: "2098-11-15",
+          end_date: "2099-01-09",
+          deadline: "2098-11-14",
+        };
+        const counts = [20, 5, 3];
+        const roles = [id(202), id(215), id(207)];
+        const job = (
+          await run(1, {
+            ...base,
+            ...dates,
+            title: "Installation and commissioning manpower package",
+            lines: roles.map((role_id, i) => ({
+              role_id,
+              quantity: counts[i],
+              min_experience: 0,
+            })),
+          })
+        ).id!;
+        const { rows } = await pg.query<{
+          id: string;
+          role_id: string;
+          quantity: number;
+        }>("select id,role_id,quantity from job_roles where job_id=$1", [job]);
+        const lines = roles.map((role) =>
+          rows.find((l) => l.role_id === role)!,
+        );
+        const quote = async (vendor: number, quantities: number[]) =>
+          await run(vendor, {
+            ...proposal,
+            job_id: job,
+            start_date: dates.start_date,
+            items: quantities.flatMap((quantity, i) =>
+              quantity ? [{ job_role_id: lines[i].id, quantity }] : [],
+            ),
+          });
+        const a = await quote(3, [15, 5, 3]);
+        const b = await quote(6, [4, 0, 0]);
+        const c = await run(5, {
+          ...app,
+          job_id: job,
+          job_role_id: lines[0].id,
+          start_date: dates.start_date,
+        });
+        const overflow = await run(4, {
+          ...app,
+          job_id: job,
+          job_role_id: lines[0].id,
+          start_date: dates.start_date,
+        });
+        for (const offer of [a, b])
+          await run(1, {
+            op: "submission_status",
+            kind: "proposal",
+            status: "ACCEPTED",
+            id: offer.id,
+          });
+        await run(1, {
+          op: "submission_status",
+          kind: "application",
+          status: "SELECTED",
+          id: c.id,
+        });
+        await assert.rejects(
+          run(1, {
+            op: "submission_status",
+            kind: "application",
+            status: "SELECTED",
+            id: overflow.id,
+          }),
+          /unavailable|remaining/,
+        );
+        const fulfilled = await pg.query<{ filled: number; quantity: number }>(
+          "select filled,quantity from job_roles where job_id=$1",
+          [job],
+        );
+        assert.equal(fulfilled.rows.length, 3);
+        assert.equal(
+          fulfilled.rows.reduce((sum, row) => sum + row.filled, 0),
+          28,
+        );
+        assert.ok(fulfilled.rows.every((row) => row.filled === row.quantity));
+        assert.equal(
+          (
+            await pg.query<{ status: string }>(
+              "select status from jobs where id=$1",
+              [job],
+            )
+          ).rows[0].status,
+          "FILLED",
+        );
+      },
+    );
+
+    await t.test(
+      "A released selection does not block automatic completion or inflate counters",
+      async () => {
+        const schedule = {
+          start_date: "2099-02-01",
+          end_date: "2099-02-25",
+          deadline: "2099-01-31",
+        };
+        const job = (
+          await run(1, {
+            ...base,
+            ...schedule,
+            title: "Replacement installation assignment",
+            lines: [{ role_id: id(202), quantity: 1, min_experience: 0 }],
+          })
+        ).id;
+        const line = (
+          await pg.query<{ id: string }>(
+            "select id from job_roles where job_id=$1",
+            [job],
+          )
+        ).rows[0].id;
+        const submissions = [];
+        for (const worker of [4, 5])
+          submissions.push(
+            (
+              await run(worker, {
+                ...app,
+                job_id: job,
+                job_role_id: line,
+                start_date: schedule.start_date,
+              })
+            ).id,
+          );
+        const select = (id: string | undefined) =>
+          run(1, {
+            op: "submission_status",
+            kind: "application",
+            id,
+            status: "SELECTED",
+          });
+        const old = await select(submissions[0]);
+        await run(4, { op: "release_selection", id: old.id });
+        await run(1, { op: "job_status", id: job, status: "OPEN" });
+        const replacement = await select(submissions[1]);
+        const countCompleted = async () =>
+          (
+            await pg.query<{ completed_count: number }>(
+              "select completed_count from profiles where id=$1",
+              [id(1)],
+            )
+          ).rows[0].completed_count;
+        const before = await countCompleted();
+        await run(1, {
+          op: "deployment",
+          id: replacement.id,
+          status: "CONFIRMED",
+        });
+        await run(1, {
+          op: "deployment",
+          id: replacement.id,
+          status: "COMPLETED",
+        });
+        assert.equal(
+          (
+            await pg.query<{ status: string }>(
+              "select status from jobs where id=$1",
+              [job],
+            )
+          ).rows[0].status,
+          "COMPLETED",
+        );
+        assert.equal(await countCompleted(), before + 1);
+        assert.deepEqual(
+          (
+            await pg.query<{ status: string }>(
+              "select status from deployments where job_id=$1 order by status",
+              [job],
+            )
+          ).rows.map((row) => row.status),
+          ["CANCELLED", "COMPLETED"],
+        );
+      },
+    );
+
+    await t.test(
+      "Request retries and moderation holds cannot duplicate or bypass actions",
+      async () => {
+        const request_id = randomUUID();
+        const input = { ...base, title: "Requirement to moderate", request_id };
+        const first = (await run(2, input)).id!;
+        assert.equal((await run(2, input)).id, first);
+        await assert.rejects(
+          run(2, { ...input, title: "Changed operation" }),
+          /different operation/,
+        );
+        await run(9, { op: "moderate", action: "close_job", id: first });
+        await assert.rejects(
+          run(2, { op: "job_status", id: first, status: "OPEN" }),
+          /moderator/,
+        );
+        await assert.rejects(
+          run(2, { op: "restore_requirement", id: first }),
+          /Unknown operation/,
+        );
+        await run(9, { op: "restore_requirement", id: first });
+        await run(2, { op: "job_status", id: first, status: "OPEN" });
+        await asUser(2, async () =>
+          assert.equal(
+            (
+              await pg.query(
+                "select * from moderation_history where target_id=$1",
+                [first],
+              )
+            ).rows.length,
+            0,
+          ),
+        );
+        await asUser(9, async () =>
+          assert.equal(
+            (
+              await pg.query(
+                "select * from moderation_history where target_id=$1",
+                [first],
+              )
+            ).rows.length,
+            2,
+          ),
+        );
+        await removeFixtureJob(first);
       },
     );
   } finally {
