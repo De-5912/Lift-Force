@@ -9,9 +9,11 @@ import { Feedback } from "./action-form";
 export function SubmissionForm({
   job,
   kind,
+  defaultRoleId,
 }: {
   job: Job;
   kind: "application" | "proposal";
+  defaultRoleId?: string;
 }) {
   const [result, setResult] = useState<ActionResult>({}),
     { busy: pending, submit } = useCommandRetry(),
@@ -48,7 +50,7 @@ export function SubmissionForm({
       </div>
       {kind === "application" ? (
         <Field label="Requested role">
-          <select name="job_role_id" required>
+          <select name="job_role_id" defaultValue={defaultRoleId} required>
             {job.job_roles
               .filter((r) => r.quantity > r.filled)
               .map((r) => (

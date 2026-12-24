@@ -1,6 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Header, Footer } from "@/components/shell";
+import { NetworkStatus } from "@/components/network-status";
 import "./globals.css";
+
 export const metadata: Metadata = {
   title: {
     default: "Liftwork — Elevator manpower, connected",
@@ -8,8 +10,22 @@ export const metadata: Metadata = {
   },
   description:
     "Find elevator project work, hire skilled technicians and connect with manpower vendors across India.",
-  icons: { icon: "/icon.svg" },
+  applicationName: "Liftwork",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Liftwork",
+  },
 };
+
+export const viewport: Viewport = {
+  themeColor: "#214b3f",
+  width: "device-width",
+  initialScale: 1,
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -18,6 +34,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
+        <NetworkStatus />
         <Header />
         <main id="main">{children}</main>
         <Footer />

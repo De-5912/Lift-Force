@@ -55,6 +55,10 @@ export default async function Deployments() {
                   {i.quantity} × {i.job_roles.worker_roles.name}
                 </Badge>
               ))}
+              {(d as unknown as { agreed_offer_id?: string | null })
+                .agreed_offer_id && (
+                <Badge tone="green">Agreed commercial offer linked</Badge>
+              )}
             </div>
             {addresses?.find((a) => a.job_id === d.job_id)?.address && (
               <p>
@@ -62,6 +66,11 @@ export default async function Deployments() {
                 {addresses.find((a) => a.job_id === d.job_id)?.address}
               </p>
             )}
+            <p style={{ marginBottom: 10 }}>
+              <a className="text-button" href={`/requirements/${d.job_id}/summary`}>
+                Printable deployment & project summary →
+              </a>
+            </p>
             {user.id === d.jobs.owner_id &&
               ["SELECTED", "CONFIRMED"].includes(d.status) && (
                 <CommandButton

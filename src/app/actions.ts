@@ -138,6 +138,111 @@ const commands: Record<string, z.ZodType> = {
     industry_id: z.uuid(),
     name: z.string().trim().min(2).max(100),
   }),
+  save_preferred_contact: z.object({
+    contact_id: z.uuid(),
+    category: z.string().trim().min(1).max(80).default("General"),
+    labels: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+    private_notes: z.string().max(3000).default(""),
+  }),
+  remove_preferred_contact: z.object({
+    contact_id: z.uuid(),
+  }),
+  invite_worker: z.object({
+    worker_id: z.uuid(),
+    requirement_id: z.uuid(),
+    job_role_id: z.uuid(),
+    message: z.string().max(2000).default(""),
+  }),
+  worker_invitation_status: z.object({
+    id: z.uuid(),
+    status: z.enum(["ACCEPTED", "DECLINED", "WITHDRAWN"]),
+  }),
+  save_template: z.object({
+    id: z.uuid().optional(),
+    name: z.string().trim().min(2).max(140),
+    category_label: z.string().trim().min(1).max(80).default("General"),
+    payload: z.record(z.string(), z.unknown()),
+  }),
+  save_job_as_template: z.object({
+    job_id: z.uuid(),
+    name: z.string().trim().min(2).max(140),
+    category_label: z.string().trim().min(1).max(80).default("General"),
+  }),
+  duplicate_template: z.object({ id: z.uuid() }),
+  delete_template: z.object({ id: z.uuid() }),
+  submit_offer: z.object({
+    application_id: z.uuid().optional(),
+    proposal_id: z.uuid().optional(),
+    roles: z
+      .array(
+        z.object({
+          job_role_id: z.uuid(),
+          quantity: z.coerce.number().int().min(1).max(1000),
+        }),
+      )
+      .max(20)
+      .optional(),
+    rate: z.coerce.number().min(0).max(100000000),
+    rate_basis: z.enum([
+      "DAY",
+      "SHIFT",
+      "MONTH",
+      "HOUR",
+      "PROJECT",
+      "NEGOTIATED",
+    ]),
+    mobilization_date: z.iso.date(),
+    engagement_duration: z.string().trim().min(1).max(120),
+    overtime_terms: z.string().max(500).default(""),
+    accommodation: z.enum(["YES", "NO", "NEGOTIABLE"]).default("NEGOTIABLE"),
+    transportation: z.enum(["YES", "NO", "NEGOTIABLE"]).default("NEGOTIABLE"),
+    food: z.enum(["YES", "NO", "NEGOTIABLE"]).default("NEGOTIABLE"),
+    other_facilities: z.string().max(500).default(""),
+    payment_terms: z.string().trim().min(2).max(1000),
+    additional_conditions: z.string().max(2000).default(""),
+  }),
+  respond_offer: z.object({
+    id: z.uuid(),
+    decision: z.enum(["ACCEPTED", "REJECTED", "WITHDRAWN"]),
+  }),
+  save_availability_block: z
+    .object({
+      id: z.uuid().optional(),
+      start_date: z.iso.date(),
+      end_date: z.iso.date(),
+      status: z.enum(["AVAILABLE", "UNAVAILABLE", "PARTIAL"]),
+      available_headcount: z.preprocess(
+        (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
+        z.number().int().min(0).max(10000).nullable().default(null),
+      ),
+      title: z.string().max(180).default(""),
+    })
+    .refine((d) => d.end_date >= d.start_date, {
+      message: "End date must be on or after the start date.",
+    }),
+  delete_availability_block: z.object({ id: z.uuid() }),
+  save_search: z.object({
+    id: z.uuid().optional(),
+    name: z.string().trim().min(2).max(120),
+    target: z.enum(["requirements", "manpower", "workers", "vendors"]),
+    filters: z.record(z.string(), z.unknown()).default({}),
+  }),
+  touch_saved_search: z.object({ id: z.uuid() }),
+  delete_saved_search: z.object({ id: z.uuid() }),
+  record_view: z.object({
+    entity_type: z.enum(["worker", "vendor", "requirement", "manpower"]),
+    entity_id: z.uuid(),
+  }),
+  clear_recent_views: z.object({
+    entity_type: z
+      .enum(["worker", "vendor", "requirement", "manpower"])
+      .optional(),
+  }),
+  mark_notification_read: z.object({ id: z.uuid() }),
+  update_preferences: z.object({
+    notification_prefs: z.record(z.string(), z.boolean()).optional(),
+    onboarding_dismissed: z.boolean().optional(),
+  }),
 };
 export async function command(
   op: string,
@@ -163,7 +268,9 @@ export async function command(
           error.code === "23505"
             ? op === "invite_vendor"
               ? "An active invitation already exists for this listing and requirement."
-              : "This record already exists. Duplicate submissions and reviews are not allowed."
+              : op === "invite_worker"
+                ? "An active invitation already exists for this worker and requirement role."
+                : "This record already exists. Duplicate submissions and reviews are not allowed."
             : error.message,
       };
     revalidatePath("/", "layout");

@@ -4,12 +4,17 @@ import { PageTitle, Empty } from "@/components/ui";
 import { SubmissionForm } from "@/components/submission-form";
 export default async function Apply({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ role?: string }>;
 }) {
   const user = await requireUser();
   if (user.role !== "WORKER" && user.role !== "VENDOR") redirect("/dashboard");
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve<{ role?: string }>({}),
+  ]);
   const job = await getVisibleJob(id);
   if (!job) notFound();
   if (
@@ -41,6 +46,7 @@ export default async function Apply({
         <SubmissionForm
           job={job}
           kind={user.role === "VENDOR" ? "proposal" : "application"}
+          defaultRoleId={query.role}
         />
       </div>
     </div>

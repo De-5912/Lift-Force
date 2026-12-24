@@ -13,6 +13,7 @@ import { ActionForm, CommandButton } from "@/components/action-form";
 import { manpowerRate } from "@/components/manpower-card";
 import { ProfessionalHistory } from "@/components/professional-history";
 import { Badge, Empty, Field, Verified } from "@/components/ui";
+import { ViewTracker } from "@/components/profile-actions";
 
 export default async function ManpowerDetail({
   params,
@@ -42,6 +43,9 @@ export default async function ManpowerDetail({
   );
   return (
     <div className="container section">
+      {user && user.id !== listing.vendor_id && (
+        <ViewTracker entityType="manpower" entityId={listing.id} />
+      )}
       <div className="breadcrumbs">
         <Link href="/manpower">Available manpower</Link>
         <span>/</span>

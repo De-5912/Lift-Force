@@ -1510,3 +1510,132 @@ tbody tr:last-child td {
     overflow-wrap: anywhere;
   }
 }
+
+/* Operation Liftwork III — Action Centres, Timelines, Onboarding, Offline & Print */
+.action-queue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.action-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.action-tile:hover {
+  border-color: var(--green);
+  background: #edf3ec;
+}
+.action-tile.urgent {
+  background: #fcf4ea;
+  border-color: #e6c6a2;
+}
+.action-tile strong {
+  font-size: 1.55rem;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.action-tile.urgent strong {
+  color: var(--orange);
+}
+.action-tile span {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.onboarding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+.timeline-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0 0 0 18px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 14px;
+}
+.timeline-list li {
+  position: relative;
+  padding-left: 8px;
+}
+.timeline-list li::before {
+  content: "";
+  position: absolute;
+  left: -24px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.timeline-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.role-chip-list {
+  max-height: 185px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.offline-banner {
+  background: #7c3818;
+  color: #fff;
+  padding: 10px 20px;
+  font-size: 0.84rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+    font-size: 11pt;
+  }
+  .header,
+  .footer,
+  .sidebar,
+  .no-print,
+  .offline-banner,
+  .demo-bar {
+    display: none !important;
+  }
+  .container.print-sheet {
+    max-width: 100%;
+    padding: 0;
+  }
+  .panel {
+    border: 1px solid #bbb;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}
+

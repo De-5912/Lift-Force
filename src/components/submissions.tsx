@@ -205,6 +205,21 @@ export function Submissions({
               >
                 Message
               </Link>
+              {![
+                "SELECTED",
+                "ACCEPTED",
+                "DEPLOYMENT_CONFIRMED",
+                "REJECTED",
+                "WITHDRAWN",
+                "COMPLETED",
+              ].includes(s.status) && (
+                <Link
+                  className="button secondary"
+                  href={`/dashboard/offers?submission=${s.id}`}
+                >
+                  Structured offer
+                </Link>
+              )}
               {company &&
                 ![
                   "REJECTED",
