@@ -1,5 +1,29 @@
 # Verification record
 
+## Operation Liftwork III (staging verification) • 24 December 2026
+
+**Release decision** — **Staging verified; awaiting explicit owner approval for production cutover.** Branch `feature/liftwork-product-expansion` (PR #3); production (`https://lift-force.vercel.app`, `kjqnwbrtubauyqkqwqap`, `liftwork-prod-5912`) remains untouched at `d24390a` (8 migrations).
+
+### Automated checks & database regression
+
+- `58/58` automated tests passed (`tests/database.test.ts` 22/22, `tests/product-expansion-db.test.ts` 7/7, `tests/matching.test.ts` 3/3, `tests/backup-crypto.test.ts` 1/1, plus all existing auth, domain, taxonomy, commercial UI, and role-route suites).
+- ESLint (`0` errors, `0` warnings), strict TypeScript (`tsc --noEmit`), and Next.js 16.4.5 production build (36 routes including `/dashboard/network`, `/dashboard/templates`, `/dashboard/offers`, `/dashboard/availability`, `/requirements/[id]/summary`, and `/manifest.webmanifest`) passed.
+- Backup tooling & recovery docs: Corrected `docs/COMMERCIAL_RELEASE.md` to match the actual `liftwork-backup-aes-256-gcm-v1` nested Base64 envelope (`kdf.salt_b64`, `cipher.iv_b64`, `cipher.auth_tag_b64`), implemented `scripts/backup-crypto.mjs` with independent-key rekeying, and validated a live staging logical snapshot encrypt → rekey → verify → decrypt rehearsal (`9` migrations, `45` tables, `0` without RLS).
+
+### Hosted staging migration & Scenarios A–H acceptance (`cystqyjssjmnhvgyjkxw` / `liftwork-auth-5912`)
+
+- Applied forward Migration #9 (`supabase/migrations/20261224160000_product_expansion.sql`) atomically to isolated staging `cystqyjssjmnhvgyjkxw` and verified `9` recorded migrations, `45/45` public tables with RLS (`0` without RLS), `private.expansion_command(jsonb)` granted to `authenticated`, and `private.commercial_command(jsonb)` revoked from `authenticated`.
+- Configured all 9 branch-scoped staging environment variables on Vercel for `feature/liftwork-product-expansion` (strictly isolated from production).
+- End-to-end Playwright verification passed across all 4 participant roles plus a competing company with zero browser console/page errors, zero horizontal overflow at `390px`, `768px`, and `1440px`, and complete disposable QA teardown:
+  - **Scenario A**: Company saved worker & vendor to Preferred Manpower Network with private notes, created a reusable template, published an urgent requirement from the template, and sent a Direct Worker Invitation.
+  - **Scenario B**: Worker received direct invitation on `/dashboard/invitations`, submitted application (auto-accepting invite), and negotiated structured commercial offers (Rev 1 → Rev 2 counteroffer → immutable `ACCEPTED` lock).
+  - **Scenario C**: Vendor declared availability on `/dashboard/availability`, submitted partial proposal, and received capacity-safe selection with `deployments.agreed_offer_id` linked.
+  - **Scenario D**: Company inspected Action Centre (`/dashboard`), non-double-counted role fulfillment breakdown (`/dashboard/requirements`), Project Activity Timeline (`/requirements/[id]`), and Printable Operational Summary (`/requirements/[id]/summary`).
+  - **Scenario E**: Saved searches persisted and reopened cleanly; private recently viewed records appeared on `/dashboard/saved`; deterministic smart matching rendered transparent scores and explanations.
+  - **Scenario F**: Competing company received zero visibility into Company 1's preferred network notes, templates, commercial offers, requirement detail, or printable summary.
+  - **Scenario G**: Mobile (`390px`), tablet (`768px`), and desktop (`1440px`) public and authenticated dashboards rendered with zero horizontal overflow and valid standalone PWA `/manifest.webmanifest` (`HTTP 200`, no insecure caching of private/authenticated data).
+  - **Scenario H**: Existing selection release (`Cancel selection` → `CANCELLED` + capacity restoration), categorized notifications (`/dashboard/notifications`), and admin operational alerts + moderation history (`/dashboard`, `/dashboard/admin`) operated without regression.
+
 ## Commercial readiness production release • 24 December 2026
 
 **Release decision** — **Released to production** on [https://lift-force.vercel.app](https://lift-force.vercel.app) following explicit owner authorization. PR #2 (`feature/liftwork-commercial-readiness` @ `6eb3d8b`) merged into `main` at `d7768a2`; Vercel production deployment `dpl_8RxNxrCjBfXuN1u8s3kGR3BMnVSt` (`READY`, promoted to `lift-force.vercel.app`; prior rollback baseline `241a254`, `dpl_4dbm5E7VorDXpViFLyeNjAx5nhk7`).
