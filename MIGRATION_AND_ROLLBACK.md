@@ -1,11 +1,11 @@
 # Liftwork release runbook
 
-Production remains on Supabase Auth until the owner explicitly approves the reviewed database change and promotion. Do not merge this branch as a way to test deployment. Vercel builds main for production.
+Production cutover to Firebase web authentication (`liftwork-prod-5912` + `kjqnwbrtubauyqkqwqap`) completed on 24 December 2026 via PR #1 (`11467bd`, Vercel deployment `dpl_BVJex3YNtkFdkaN4Zw26pTzn4JuV`). Vercel builds `main` for production. Keep this runbook for rollback, incident response, and future environments.
 
 ## Inventory and gates
 
 - The existing production Supabase project is `kjqnwbrtubauyqkqwqap`. Check the ref and name in the dashboard before any operation. LiftWork Staging is separate. Never connect production to the staging Firebase issuer or deploy staging credentials to production.
-- Capture the current Vercel deployment ID, main commit, public configuration, authorized domains and provider settings. Confirm the previous deployment can be restored. On 24 December 2026 the production baseline was `5e4b09e`, deployment `dpl_4N311BZ6LES1NC1BRC5e43MBgbES`.
+- Capture the current Vercel deployment ID, main commit, public configuration, authorized domains and provider settings. Confirm the previous deployment can be restored. On 24 December 2026 the pre-migration production baseline was `5e4b09e`, deployment `dpl_4N311BZ6LES1NC1BRC5e43MBgbES`, and the live Firebase production deployment is `11467bd`, deployment `dpl_BVJex3YNtkFdkaN4Zw26pTzn4JuV`.
 - Obtain a verified restore point covering application records, Auth, private objects, schema, roles, grants, policies and functions. Back up Storage files separately from their metadata. Test restoration to an isolated project. If automated backups are unavailable, arrange an approved export and verify recovery before proceeding. Never reset production or replay the seed.
 - Compare migration definitions with the deployed functions, triggers and policies. The production history uses different timestamps. The original five hosted versions are 20260926095717, 20260926095729, 20261006142927, 20261006143040 and 20261007150836. Match by name and content, not just timestamp. Stop on drift. A blind CLI push against this history could replay the original schema.
 - Inventory accounts with missing or duplicate normalized emails, orphan profiles, missing Auth rows, unconfirmed emails, administrative roles and suspensions. Resolve ambiguous ownership through trusted support. Do not merge by email. Recheck at release time.

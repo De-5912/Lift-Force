@@ -2,14 +2,14 @@
 
 A project manpower marketplace for the elevator industry in India. Companies publish multi-role requirements; individual professionals apply for one role; vendors quote for a complete or partial team. Selection allocates manpower, followed by deployment confirmation, completion and mutual reviews.
 
-## Web authentication migration
+## Web authentication
 
-The production site is [lift-force.vercel.app](https://lift-force.vercel.app). Production is still on the original Supabase Auth deployment. This branch uses Firebase Authentication on web, retains Supabase Postgres and Storage, and preserves Supabase Auth for existing Android users. Staging and production have separate databases. Deployment to production requires a backup, review, configuration, acceptance checks and owner approval.
+The production site is [lift-force.vercel.app](https://lift-force.vercel.app), running Firebase Authentication (`liftwork-prod-5912`) on web with Supabase PostgreSQL and Storage (`kjqnwbrtubauyqkqwqap`), while preserving legacy Supabase Auth for existing Android users. Staging (`liftwork-auth-5912` / `cystqyjssjmnhvgyjkxw`) and production remain strictly isolated.
 
 - [Setup and environment variables](FIREBASE_SETUP.md)
 - [Authentication architecture and account linking](AUTH_ARCHITECTURE.md)
 - [Migration and rollback](MIGRATION_AND_ROLLBACK.md)
-- [Executed checks and pending verification](VERIFICATION.md)
+- [Verification record](VERIFICATION.md)
 
 ## Features implemented
 

@@ -1,8 +1,36 @@
 # Verification record
 
-## Firebase migration • 24 December 2026
+## Production release verification • 24 December 2026
 
-**Release decision** — Staging exercised. Production cutover pending. The October and September entries below describe earlier versions.
+**Release decision** — **Released to production** on [https://lift-force.vercel.app](https://lift-force.vercel.app) following explicit owner authorization. PR #1 merged into `main` at `11467bd`; live Vercel deployment `dpl_BVJex3YNtkFdkaN4Zw26pTzn4JuV` (rollback baseline `5e4b09e`, `dpl_4N311BZ6LES1NC1BRC5e43MBgbES`).
+
+### Staging acceptance & upload fix (pre-cutover)
+
+- Fixed Vercel serverless upload ceiling mismatch: direct staging preview tests confirmed `3.8 MiB` reached Next.js (`HTTP 200`) while `4.3 MiB` and `4.7 MiB` hit `HTTP 413 FUNCTION_PAYLOAD_TOO_LARGE`. Enforced a 4 MB document limit and client-side size validation (`9421a60`); `41/41` tests, lint, typecheck, build, GitHub Actions (`51546513161`), and staging preview Playwright (`390px`/`1440px`, `4 MiB` edge pass) passed.
+- Verified real `@gmail.com` inbox email verification and real `@gmail.com` Google Sign-In consent on staging (`liftwork-auth-5912`), both receiving `role=authenticated` via `/api/session` and provisioning cleanly in `cystqyjssjmnhvgyjkxw`.
+- Verified live staging Android legacy Supabase Auth (`user_created` + `zz_sync_legacy` triggers, password login, `refresh_token` rotation, RLS, 4 MiB private PDF upload/download, unrelated-user denial) and full live admin moderation (`admin_stats`, private verification document review, verify → `VERIFIED`, report → `RESOLVED`, account suspension/denial/restoration, listing moderation, and taxonomy editing) with complete QA cleanup.
+
+### Production infrastructure, backup & migration
+
+- Provisioned isolated free Spark tier Firebase production project `liftwork-prod-5912` (`billingEnabled: false`, Web App `1:19801532703:web:6a664a24d5d270f876a82a`), Email/Password with enforced 12–128 char policy and improved email enumeration protection, Google Sign-In, production-only authorized domains (`lift-force.vercel.app`, `liftwork-prod-5912.firebaseapp.com`, `liftwork-prod-5912.web.app`), and least-privilege custom IAM role `liftworkAuthVerifier` (`firebaseauth.users.get`, `firebaseauth.users.update` only). Stored production-scoped Firebase and `SESSION_SECRET` variables strictly in Vercel `production` (sensitive server secrets; staging preview variables remain isolated).
+- Reconciled all 5 historical production migrations (`20260926095717`–`20261007150836`) content-for-content (`exactMatch: true`). Captured a full logical pre-migration snapshot of `kjqnwbrtubauyqkqwqap` (all 35 public tables, complete `auth.users`/`auth.identities` rows including password hashes, Storage metadata, and pre-migration function/policy DDL; note this is a logical snapshot rather than a physical WAL-G/GoTrue system restore) and dry-ran `20261224060146_firebase_identity.sql` in isolated PGlite before cutover.
+- Applied `20261224060146_firebase_identity.sql` atomically to `kjqnwbrtubauyqkqwqap` and recorded version `20261224060146`. All 6 post-migration runbook checks passed: `3/3` existing accounts mapped with preserved UUIDs (`account_id = legacy_id`), `0` missing identities, `0` broken legacy refs, `35/35` public tables with RLS, `0` remaining `auth.uid()` policies or private helpers, and intact `documents` (private) / `profile-media` (public) buckets. Configured `private.web_auth` for `liftwork-prod-5912` and registered Firebase Third-Party Auth (`41e568f3-0af2-4c9a-a680-67c7978b7aea`, 2 RS256 JWKS keys resolved) while retaining legacy Supabase Auth settings.
+
+### Live public website verification (`https://lift-force.vercel.app`)
+
+- Public accessibility without Vercel preview auth passed across all public routes at `390px`, `768px`, and `1440px` with zero browser console/page errors, zero broken assets, zero horizontal overflow, zero staging leaks (`liftwork-auth-5912` / `cystqyjssjmnhvgyjkxw`), and zero exposed credentials.
+- Protected routes (`/dashboard`, `/dashboard/admin`, `/dashboard/documents`, `/requirements`) redirected unauthenticated browsers to `/sign-in`. `/api/session` rejected foreign origins (`403`) and forged tokens (`401`). Google Sign-In popup navigated to `accounts.google.com` targeting `liftwork-prod-5912.firebaseapp.com/__/auth/handler` with clean cancellation recovery.
+- Authorized disposable QA accounts verified end-to-end on production: `/auth-action` `verifyEmail` and `resetPassword` OOB flows + sign-in with updated password, `/register` + `__Host-` `HttpOnly` `Secure` session cookie + reload persistence + admin role denial + client-side 4 MB rejection (`4.3 MiB`) + private PDF upload and signed download (`HTTP 200`) + logout, dual-proof legacy account linking preserving the original UUID and `COMPANY` role, and post-link legacy Supabase `refresh_token` survival for Android. All disposable QA records, Storage objects, and Firebase users were removed afterward, confirming the 3 original production accounts remained intact.
+
+### Remaining operational notes
+
+- Physical Android device testing against `De-5912/Lift-Force-Android` was not performed remotely (acknowledged by owner; automated legacy Supabase Auth + refresh + RLS + Storage checks passed on both staging and production).
+- One pre-existing production account (`00ac25b8-a9ad-493d-bc3e-b3d4999ccb3b`) had an unconfirmed legacy email; per security design, it must confirm via legacy Auth before linking to Firebase.
+- Real human-inbox receipt and interactive Google consent were verified on staging; on production, Firebase OOB action flows and Google OAuth redirect configuration were verified end-to-end (interactive inbox/Google consent on production can be spot-checked directly by the owner).
+
+## Firebase migration (staging) • 24 December 2026
+
+**Release decision** — Staging exercised prior to production cutover above. The October and September entries below describe earlier versions.
 
 ### Recovery and automated checks
 
