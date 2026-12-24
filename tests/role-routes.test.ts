@@ -46,11 +46,6 @@ function fixture(role: string | null) {
     },
   };
   const client = {
-    auth: {
-      getUser: async () => ({
-        data: { user: role ? { id: "company-a" } : null },
-      }),
-    },
     from: (table: string) => {
       const query = { table, filters: [] as [string, unknown][] };
       queries.push(query);
@@ -65,7 +60,13 @@ function fixture(role: string | null) {
           return builder;
         },
         single: async () => ({ data: { role, suspended: false }, error: null }),
-        maybeSingle: async () => ({ data: null, error: null }),
+        maybeSingle: async () => ({
+          data:
+            table === "accounts"
+              ? { id: "company-a", role, suspended: false }
+              : null,
+          error: null,
+        }),
         order: async () => ({ data: [], error: null }),
       };
       return builder;
@@ -75,7 +76,11 @@ function fixture(role: string | null) {
     "server-only": {},
     react: { cache: (fn: unknown) => fn },
     "next/navigation": navigation,
-    "./supabase/server": { configured: () => true, db: async () => client },
+    "./supabase/server": {
+      configured: () => true,
+      webSession: async () => (role ? { accountId: "company-a" } : null),
+      db: async () => client,
+    },
     "./demo": {},
   });
   const route = (path: string) =>

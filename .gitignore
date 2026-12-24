@@ -19,6 +19,12 @@ next-env.d.ts
 # Tool state
 supabase/.temp/
 .vercel/
+.firebase/
+.firebaserc
+firebase-debug*.log
+*-debug.log
+*firebase-adminsdk*.json
+service-account*.json
 
 # Local ChatGPT project context
 AGENTS.md

@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { db, configured } from "./supabase/server";
+import { db, configured, webSession } from "./supabase/server";
 import {
   demoManpowerListings,
   profiles,
@@ -20,20 +20,18 @@ import type {
 } from "./domain";
 export const currentUser = cache(async () => {
   if (!configured()) return null;
-  const client = await db();
-  const {
-    data: { user },
-  } = await client.auth.getUser();
+  const user = await webSession();
   if (!user) return null;
+  const client = await db();
   const { data, error } = await client
     .from("accounts")
     .select("id,role,suspended")
-    .eq("id", user.id)
-    .single();
-  if (error) throw new Error(error.message);
-  if (data.suspended)
-    throw new Error("This account is suspended. Contact platform support.");
-  return { id: user.id, email: user.email, role: data.role as AccountRole };
+    .eq("id", user.accountId)
+    .maybeSingle();
+  if (error)
+    throw new Error("Unable to check account access. Please try again.");
+  if (!data || data.suspended || data.id !== user.accountId) return null;
+  return { id: user.accountId, email: user.email, role: data.role as AccountRole };
 });
 export async function requireUser(role?: AccountRole) {
   const user = await currentUser();
